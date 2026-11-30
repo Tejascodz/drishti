@@ -12,7 +12,7 @@
     GET    /healthz               liveness only: {"status": "ok"}
 
 Set DRISHTI_API_KEY to require `X-API-Key: <key>` (or `Authorization: Bearer <key>`) on
-/v1/* and /metrics. The key is checked before the request body is read, request bodies
+every path except /healthz. The key is checked before the request body is read, request bodies
 are capped while they arrive, and clients that send wrong keys repeatedly get 429.
 """
 
@@ -137,19 +137,26 @@ def _key_from_headers(headers: list[tuple[bytes, bytes]]) -> bytes:
     return b""
 
 
-def _protected(path: str) -> bool:
-    return path == "/v1" or path.startswith("/v1/") or path == "/metrics"
+def _app_path(scope) -> str:
+    """Request path without the deployment prefix (uvicorn --root-path), as routing sees it."""
+    path, root = scope.get("path", ""), scope.get("root_path", "")
+    if root and path.startswith(root):
+        path = path[len(root):] or "/"
+    return path
 
 
 class _Guard:
     """ASGI middleware in front of FastAPI. Runs before any request body is parsed:
-    API key check with a failed-attempt limit per client address, body size cap (by
-    Content-Length and while streaming), and hardening headers on every response."""
+    API key check on every path except an explicit public list, with a failed-attempt
+    limit per client address; body size cap (by Content-Length and while streaming);
+    hardening headers on every response."""
 
-    def __init__(self, app, api_key: str | None, limits: dict[str, int], max_failures: int, window_s: float = 60.0):
+    def __init__(self, app, api_key: str | None, limits: dict[str, int], max_failures: int, window_s: float = 60.0,
+                 public: frozenset = frozenset({"/healthz"})):
         self.app = app
         self.api_key = api_key or None
         self.limits = limits
+        self.public = public  # every other path needs the key, including ones that do not exist
         self.max_failures = max(1, int(max_failures))
         self.window_s = window_s
         self._fails: dict[str, deque] = {}
@@ -187,8 +194,8 @@ class _Guard:
                 msg["headers"] = list(msg.get("headers", [])) + _SECURITY_HEADERS
             await send(msg)
 
-        path = scope.get("path", "")
-        if self.api_key and _protected(path):
+        path = _app_path(scope)
+        if self.api_key and path not in self.public:
             client = (scope.get("client") or ("unknown", 0))[0]
             now = time.monotonic()
             if self._blocked(client, now):
@@ -460,5 +467,7 @@ def create_app(config_path: str | list | None = None, engine: Drishti | None = N
         "/v1/toll": max_image + _FORM_OVERHEAD,
         "/v1/recognize/video": max_video + _FORM_OVERHEAD,
     }
-    app.add_middleware(_Guard, api_key=key, limits=limits, max_failures=int(sc.get("max_failed_auth", 20)))
+    public = frozenset({"/healthz"} | ({"/docs", "/docs/oauth2-redirect", "/openapi.json"} if docs else set()))
+    app.add_middleware(_Guard, api_key=key, limits=limits, max_failures=int(sc.get("max_failed_auth", 20)),
+                       public=public)
     return app

@@ -15,7 +15,8 @@ Only the latest commit on `main` receives fixes.
 * **REST API.** `drishti serve` refuses to listen on anything but loopback unless
   `DRISHTI_API_KEY` is set (`--insecure-no-auth` overrides this on a network you fully
   trust). Generate the key with
-  `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. The key is checked
+  `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. The key is needed on
+  every path except `/healthz` (also behind a `--root-path` prefix) and is checked
   before a request body is read, in constant time; a client address that sends 20 wrong
   keys in a minute gets `429` for the rest of that minute. The API speaks plain HTTP:
   outside a trusted network put it behind a TLS reverse proxy, which should also set
@@ -28,7 +29,9 @@ Only the latest commit on `main` receives fixes.
   Videos are recognised by their first bytes (MP4/MOV, AVI, Matroska/WebM, MPEG-TS);
   playlists are refused and FFmpeg may only read the uploaded file. Bodies over
   `server.max_image_mb` / `server.max_video_mb` are cut off while they arrive. Uploaded
-  clips never update a camera's learned bad pixel map.
+  clips never update a camera's learned bad pixel map. Recognition runs one request at a
+  time, so a long video holds up other requests until it finishes; `server.max_video_frames`
+  bounds how long that can be.
 * **Errors.** Clients get a short generic message; details go to the server log only.
 * **Model downloads.** Hub models are fetched over HTTPS only and verified against
   pinned SHA-256 digests in `drishti/hub.py`; a mismatching file is discarded. Your own
@@ -39,7 +42,8 @@ Only the latest commit on `main` receives fixes.
   included; exact lookups still work, wildcard lookups do not. Crops are images of the
   plate, so turn off `storage.save_crops` or use `privacy.blur_non_matches` if they must
   not be kept. `privacy.retention_days` deletes old events and their crops (checked at
-  start-up and hourly).
+  start-up and hourly). Webhook alerts carry the plate text even with hashing on, since
+  the receiver needs it; send them over HTTPS.
 * **Outbound requests.** Webhook and VLM URLs must be `http(s)://`; redirects are not
   followed (so an API key is never forwarded to another host), responses are capped at
   4 MB, and a VLM API key is never sent over plain HTTP to another machine. Set

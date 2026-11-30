@@ -5,9 +5,10 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 ## [Unreleased]
 
 ### Security
-- API key checked before the request body is read; constant-time comparison; 20 wrong keys
-  per client per minute then `429`. `/metrics` and the new `/v1/status` need the key;
-  `/healthz` only says `ok`; `/docs` and `/openapi.json` are off unless `server.docs`.
+- API key checked before the request body is read, on every path except `/healthz` (also
+  behind a `--root-path` prefix); constant-time comparison; 20 wrong keys per client per
+  minute then `429`. `/metrics` and the new `/v1/status` need the key; `/healthz` only says
+  `ok`; `/docs` and `/openapi.json` are off unless `server.docs`.
 - `drishti serve` refuses a non-loopback host without `DRISHTI_API_KEY` (`--insecure-no-auth`).
 - Request bodies capped while streaming; image type allow-list with header size check
   (a 1 MB PNG declaring 20000x20000 pixels no longer reaches the decoder); video container

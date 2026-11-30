@@ -106,7 +106,8 @@ def test_key_compare_is_exact():
 def test_healthz_reveals_nothing_and_docs_are_off(client):
     assert client.get("/healthz").json() == {"status": "ok"}
     for path in ("/docs", "/redoc", "/openapi.json"):
-        assert client.get(path).status_code == 404
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers=AUTH).status_code == 404
     assert client.get("/v1/status", headers=AUTH).json()["providers"] == ["CPUExecutionProvider"]
 
 
@@ -128,7 +129,7 @@ def test_security_headers_on_every_response(client):
 
 # ------------------------------------------------- the body is never read before auth
 
-def _asgi(app, method, path, headers, chunks):
+def _asgi(app, method, path, headers, chunks, root_path=""):
     """Drive the ASGI app directly; report whether the request body was ever pulled."""
     pulled = {"n": 0}
     sent: list[dict] = []
@@ -147,7 +148,8 @@ def _asgi(app, method, path, headers, chunks):
 
     scope = {"type": "http", "method": method, "path": path, "raw_path": path.encode(), "query_string": b"",
              "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()], "client": ("10.0.0.9", 5555),
-             "server": ("test", 80), "scheme": "http", "http_version": "1.1", "root_path": "", "asgi": {"version": "3.0"}}
+             "server": ("test", 80), "scheme": "http", "http_version": "1.1", "root_path": root_path,
+             "asgi": {"version": "3.0"}}
     asyncio.run(app(scope, receive, send))
     status = next(m["status"] for m in sent if m["type"] == "http.response.start")
     return status, pulled["n"]
@@ -159,6 +161,28 @@ def test_unauthenticated_upload_is_refused_before_reading_the_body(tmp_path):
                            {"content-type": "multipart/form-data; boundary=x", "content-length": str(10**12)},
                            [b"x" * 1000] * 3)
     assert status == 401 and pulled == 0
+
+
+def test_behind_a_path_prefix_auth_and_limits_still_apply(tmp_path):
+    """uvicorn --root-path /anpr: scope["path"] carries the prefix."""
+    eng = StubEngine(_cfg(tmp_path))
+    app = create_app(engine=eng, api_key=KEY)
+    status, pulled = _asgi(app, "POST", "/anpr/v1/recognize/video",
+                           {"content-type": "multipart/form-data; boundary=x", "content-length": str(10**12)},
+                           [b"x" * 1000], root_path="/anpr")
+    assert status == 401 and pulled == 0
+    body = (b'--x\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'
+            + _jpeg(400, 300) + b"\r\n--x--\r\n")
+    status, _ = _asgi(app, "POST", "/anpr/v1/recognize",
+                      {"x-api-key": KEY, "content-type": "multipart/form-data; boundary=x",
+                       "content-length": str(len(body))}, [body], root_path="/anpr")
+    assert status == 200 and eng.calls  # the upload limit is found under the prefix too
+    assert _asgi(app, "GET", "/anpr/healthz", {}, [], root_path="/anpr")[0] == 200
+
+
+def test_unknown_paths_need_the_key_too(client):
+    for path in ("/", "/admin", "/v2/events", "//v1/events", "/V1/events", "/healthz/", "/metrics/"):
+        assert client.get(path).status_code == 401, path
 
 
 def test_declared_oversize_body_is_refused_before_reading(tmp_path):
