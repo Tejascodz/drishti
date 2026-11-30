@@ -45,7 +45,7 @@ imaging:
 ocr:
   # Crop views read per detection; the decoder fuses the consistent ones.
   # Values are (horizontal, vertical) padding as a fraction of box size. The tight
-  # first view suits the default detector's loose boxes (docs/RESULTS.md); with
+  # first view suits the default detector's loose boxes (README, Results); with
   # yolo-v9 detectors the last three alone are enough.
   views:
     - [0.02, -0.06]

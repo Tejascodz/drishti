@@ -1,0 +1,49 @@
+{
+  "what": "Single frames vs tracked, fused reads on synthetic 'approaching vehicle' clips.",
+  "command": "python scripts/benchmark_video.py samples/labels.csv --json docs/results/video.json",
+  "fps": 15.0,
+  "degradation": 0.8,
+  "seed": 0,
+  "clips": [
+    {
+      "plate": "GJ02CG3862",
+      "frames": 60,
+      "frames_with_a_read": 36,
+      "frames_read_correctly": 7,
+      "track_read": "GJ02CG3862",
+      "track_confidence": 0.542,
+      "track_level": "Poor",
+      "track_correct": true
+    },
+    {
+      "plate": "TN22DA5047",
+      "frames": 60,
+      "frames_with_a_read": 20,
+      "frames_read_correctly": 12,
+      "track_read": "TN22DA5047",
+      "track_confidence": 0.921,
+      "track_level": "Average",
+      "track_correct": true
+    },
+    {
+      "plate": "DL1CR9541",
+      "frames": 60,
+      "frames_with_a_read": 29,
+      "frames_read_correctly": 26,
+      "track_read": "DL1CR9541",
+      "track_confidence": 0.992,
+      "track_level": "Good",
+      "track_correct": true
+    },
+    {
+      "plate": "HR85A0398",
+      "frames": 60,
+      "frames_with_a_read": 30,
+      "frames_read_correctly": 4,
+      "track_read": "HR85A0398",
+      "track_confidence": 0.549,
+      "track_level": "Poor",
+      "track_correct": true
+    }
+  ]
+}

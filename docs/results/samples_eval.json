@@ -1,0 +1,161 @@
+{
+  "what": "the four labelled sample photos (scripts/fetch_samples.sh), default configuration",
+  "command": "drishti eval samples/labels.csv --report docs/results/samples_eval.json",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 2,
+    "ram_gb": 7,
+    "os": "Linux",
+    "onnxruntime": "1.32.0",
+    "provider": "CPUExecutionProvider"
+  },
+  "summary": {
+    "images": 4,
+    "gt_plates": 5,
+    "recognition_rate": 1.0,
+    "precision": 1.0,
+    "char_accuracy": 1.0,
+    "abstained": 2,
+    "mean_conf_correct": 0.9311,
+    "mean_conf_wrong": null,
+    "latency_ms_p50": 1532.6,
+    "latency_ms_p95": 1674.6
+  },
+  "items": [
+    {
+      "image": "in_gj_street.jpg",
+      "gt": [
+        "GJ02CG3862"
+      ],
+      "preds": [
+        {
+          "text": null,
+          "confidence": 6.446437582052596e-05,
+          "correct": false,
+          "edit_distance": 10,
+          "gt_match": "GJ02CG3862",
+          "features": {
+            "prob": 0.00010743170017703417,
+            "agreement": 0.20009970454338208,
+            "n_obs": 1,
+            "quality": 0.5268151806016496,
+            "penalty": 8.569947770162704
+          }
+        },
+        {
+          "text": "GJ02CG3862",
+          "confidence": 0.9577173964536637,
+          "correct": true,
+          "edit_distance": 0,
+          "gt_match": "GJ02CG3862",
+          "features": {
+            "prob": 0.9577173964536637,
+            "agreement": 1.0,
+            "n_obs": 1,
+            "quality": 0.8216919964695393,
+            "penalty": 0.3176095039557836
+          }
+        }
+      ],
+      "latency_ms": 1477.796157000057
+    },
+    {
+      "image": "in_tn_highway.jpg",
+      "gt": [
+        "TN22DA5047"
+      ],
+      "preds": [
+        {
+          "text": null,
+          "confidence": 0.0009508406505342091,
+          "correct": false,
+          "edit_distance": 10,
+          "gt_match": "TN22DA5047",
+          "features": {
+            "prob": 0.0012708278835007912,
+            "agreement": 0.4964113754175698,
+            "n_obs": 1,
+            "quality": 0.9021844175223356,
+            "penalty": 2.895997157213568
+          }
+        },
+        {
+          "text": "TN22DA5047",
+          "confidence": 0.9770084466179356,
+          "correct": true,
+          "edit_distance": 0,
+          "gt_match": "TN22DA5047",
+          "features": {
+            "prob": 0.9938941938642486,
+            "agreement": 0.9660210365438168,
+            "n_obs": 1,
+            "quality": 0.9290238711335668,
+            "penalty": 0.0
+          }
+        }
+      ],
+      "latency_ms": 1587.3871450000934
+    },
+    {
+      "image": "in_dl_dashcam.png",
+      "gt": [
+        "DL1CR9541"
+      ],
+      "preds": [
+        {
+          "text": "DL1CR9541",
+          "confidence": 0.9473341316544346,
+          "correct": true,
+          "edit_distance": 0,
+          "gt_match": "DL1CR9541",
+          "features": {
+            "prob": 0.9905393893153142,
+            "agreement": 0.9127641805526902,
+            "n_obs": 1,
+            "quality": 0.7900642933132256,
+            "penalty": 0.0
+          }
+        }
+      ],
+      "latency_ms": 1098.1973870000274
+    },
+    {
+      "image": "in_hr_traffic.jpg",
+      "gt": [
+        "HR85A0398",
+        "HP839617"
+      ],
+      "preds": [
+        {
+          "text": "HP839617",
+          "confidence": 0.8147027554746504,
+          "correct": true,
+          "edit_distance": 0,
+          "gt_match": "HP839617",
+          "features": {
+            "prob": 0.8296143437077291,
+            "agreement": 0.9640517588776598,
+            "n_obs": 1,
+            "quality": 0.7255419615218536,
+            "penalty": 0.0
+          }
+        },
+        {
+          "text": "HR85A0398",
+          "confidence": 0.9588757580734575,
+          "correct": true,
+          "edit_distance": 0,
+          "gt_match": "HR85A0398",
+          "features": {
+            "prob": 0.9588757580734575,
+            "agreement": 1.0,
+            "n_obs": 1,
+            "quality": 0.8281882634305535,
+            "penalty": 0.0
+          }
+        }
+      ],
+      "latency_ms": 1690.005852000013
+    }
+  ]
+}

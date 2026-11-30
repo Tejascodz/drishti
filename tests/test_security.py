@@ -505,3 +505,17 @@ def test_serve_refuses_an_open_network_bind_without_a_key(monkeypatch, capsys):
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: started.append(k))
     assert cli.main(["serve", "--host", "0.0.0.0"]) == 2
     assert not started and "refusing" in capsys.readouterr().err
+
+
+def test_bad_webhook_url_stops_start_up(tmp_path):
+    cfg = load_config(overrides={"storage": {"db_path": str(tmp_path / "w.db")},
+                                 "alerts": {"webhook_url": "file:///etc/passwd"}})
+    with pytest.raises(ValueError, match="webhook_url"):
+        create_app(engine=StubEngine(cfg), api_key=KEY)
+
+
+def test_first_key_header_wins_like_fastapi(client):
+    from drishti.server.app import _key_from_headers
+
+    assert _key_from_headers([(b"x-api-key", b"first"), (b"x-api-key", b"second")]) == b"first"
+    assert _key_from_headers([(b"authorization", b"Bearer tok"), (b"authorization", b"Bearer other")]) == b"tok"

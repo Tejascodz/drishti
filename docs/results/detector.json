@@ -1,0 +1,57 @@
+{
+  "what": "plate detection: recall, precision and F1 at IoU >= 0.5, confidence >= 0.30; small = plates under 24 px tall",
+  "source": "report printed by training/kaggle/drishti_detector_kaggle.ipynb (evaluate_detector) at the end of the training run that produced release v0.1.0; Kaggle T4 GPU; per-image predictions were not kept",
+  "trained_model": {
+    "name": "drishti-yolo26s-in-960",
+    "base": "yolo26s.pt",
+    "imgsz": 960,
+    "epochs": 115
+  },
+  "evaluated_as": "PyTorch weights in the notebook; the released ONNX export of the same weights is what Drishti runs",
+  "sets": {
+    "validation": {
+      "images": 2082,
+      "composition": "37 Indian photos + 2,045 Roboflow License Plate Recognition v13 photos, none used for training",
+      "small_plates": 487,
+      "models": {
+        "yolo-v9-s-608-license-plate-end2end": {
+          "recall": 0.9361,
+          "precision": 0.9644,
+          "f1": 0.95,
+          "small_plate_recall": 0.7926
+        },
+        "drishti-yolo26s-in-960": {
+          "recall": 0.961,
+          "precision": 0.975,
+          "f1": 0.968,
+          "small_plate_recall": 0.86
+        }
+      }
+    },
+    "extra_test": {
+      "images": 500,
+      "composition": "500 further held-out photos",
+      "small_plates": 84,
+      "models": {
+        "yolo-v9-s-608-license-plate-end2end": {
+          "recall": 0.975,
+          "precision": 0.982,
+          "f1": 0.978,
+          "small_plate_recall": 0.917
+        },
+        "drishti-yolo26s-in-960": {
+          "recall": 0.98,
+          "precision": 0.98,
+          "f1": 0.98,
+          "small_plate_recall": 0.929
+        }
+      }
+    }
+  },
+  "ultralytics_val": {
+    "model": "drishti-yolo26s-in-960",
+    "mAP50": 0.973,
+    "mAP50-95": 0.68
+  },
+  "recorded_in": "docs/RESULTS.md at commit 0077ab9 and the v0.1.0 release notes"
+}

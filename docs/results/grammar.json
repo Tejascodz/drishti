@@ -1,0 +1,32 @@
+{
+  "what": "exact-match rate of one OCR read per synthetic single-line Indian plate, free vs grammar decoding",
+  "command": "python scripts/benchmark_grammar.py --out docs/results/grammar.json",
+  "ocr": "cct-s-v2-global-model",
+  "seed": 7,
+  "python": "3.13.18",
+  "results": [
+    {
+      "degradation": 0.6,
+      "plates": 1800,
+      "free": {
+        "correct": 793,
+        "rate": 0.4406,
+        "ci95": [
+          0.4178,
+          0.4636
+        ]
+      },
+      "grammar": {
+        "correct": 990,
+        "rate": 0.55,
+        "ci95": [
+          0.5269,
+          0.5729
+        ]
+      },
+      "only_grammar_right": 198,
+      "only_free_right": 1,
+      "mcnemar_p": 4.98e-58
+    }
+  ]
+}

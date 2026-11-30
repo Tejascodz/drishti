@@ -43,6 +43,7 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError("pip install 'drishti-anpr[server]'") from exc
 
 from ..config import load_config
+from ..netsafe import check_url
 from ..pipeline import Drishti
 from ..privacy import apply_retention, plate_filter
 from ..store import EventStore
@@ -120,13 +121,15 @@ def key_matches(given: str | bytes | None, api_key: str) -> bool:
 
 
 def _key_from_headers(headers: list[tuple[bytes, bytes]]) -> bytes:
-    x_key, auth = b"", b""
+    """First X-API-Key, else a Bearer token, as FastAPI's Header() would read them."""
+    x_key, auth = None, None
     for k, v in headers:
         k = k.lower()
-        if k == b"x-api-key":
+        if k == b"x-api-key" and x_key is None:
             x_key = v
-        elif k == b"authorization":
+        elif k == b"authorization" and auth is None:
             auth = v
+    x_key, auth = x_key or b"", auth or b""
     if x_key:
         return x_key
     if auth[:7].lower() == b"bearer ":
@@ -291,6 +294,9 @@ def create_app(config_path: str | list | None = None, engine: Drishti | None = N
     max_video = int(float(sc.get("max_video_mb", 512)) * _MB)
     max_pixels = int(sc.get("max_image_pixels", 50_000_000))
     max_frames = int(sc.get("max_video_frames", 18000)) or None
+    hook = (cfg.get("alerts") or {}).get("webhook_url")
+    if hook:
+        check_url(hook, "alerts.webhook_url")  # a bad setting stops start-up, not every upload
     auth = [Depends(_require_key(key))]
     state: dict = {"engine": engine}
     metrics = _Metrics()

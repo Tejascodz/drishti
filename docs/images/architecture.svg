@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="596" viewBox="0 0 960 596" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">How one plate moves through Drishti</title>
+  <desc id="desc">Photos and video frames go through bad pixel correction and the plate detector; video adds a lane zone and a tracker. Each plate is cut into several crop views, read by the slot OCR, decoded under the Indian format grammar and fused. The confidence decides whether rescue views run. Video fuses the reads of each tracked vehicle across frames. An optional local vision-language model checks unsure reads. The result is a plate or unreadable with a confidence level, and a toll decision that is automatic only above 0.95.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#257de0"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f8f8f"/></marker>
+    <style>
+      .box { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+      .vid { fill: #ffffff; stroke: #8f8f8f; stroke-width: 1; stroke-dasharray: 5 4; }
+      .opt { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+      .h { font-size: 13px; font-weight: 600; fill: #191919; }
+      .t { font-size: 11px; fill: #444c56; }
+      .tag { font-size: 10px; font-weight: 600; fill: #6e7781; letter-spacing: 0.05em; }
+      .flow { stroke: #257de0; stroke-width: 2; fill: none; marker-end: url(#a); }
+      .vflow { stroke: #8f8f8f; stroke-width: 2; fill: none; marker-end: url(#g); }
+      .lbl { font-size: 11px; fill: #6e7781; }
+    </style>
+  </defs>
+  <rect width="960" height="596" fill="#ffffff"/>
+  <text x="16" y="30" style="font-size:17px;font-weight:600;fill:#191919">How one plate moves through Drishti</text>
+  <text x="16" y="52" style="font-size:12px;fill:#666666">Blue: every photo and video frame. Grey dashed: video only. Thresholds are the defaults in drishti/default.yaml.</text>
+  <g data-box="input">
+    <rect class="box" x="16" y="100" width="170" height="108" rx="6"/>
+    <text class="h" x="28" y="122">Input</text>
+    <text class="t" x="28" y="141">Photo, video file,</text>
+    <text class="t" x="28" y="156">RTSP stream or webcam</text>
+  </g>
+  <g data-box="bpc">
+    <rect class="box" x="208" y="100" width="170" height="108" rx="6"/>
+    <text class="h" x="220" y="122">Bad pixel correction</text>
+    <text class="t" x="220" y="141">Hot, dead, stuck pixels;</text>
+    <text class="t" x="220" y="156">video learns a map per</text>
+    <text class="t" x="220" y="171">camera and checks its</text>
+    <text class="t" x="220" y="186">health</text>
+  </g>
+  <g data-box="det">
+    <rect class="box" x="400" y="100" width="170" height="108" rx="6"/>
+    <text class="h" x="412" y="122">Plate detector</text>
+    <text class="t" x="412" y="141">YOLO26-s, 960 px, ONNX;</text>
+    <text class="t" x="412" y="156">score ≥ 0.30; frames over</text>
+    <text class="t" x="412" y="171">3,360 px also tiled</text>
+  </g>
+  <g data-box="trk">
+    <rect class="vid" x="592" y="100" width="170" height="108" rx="6"/>
+    <text class="tag" x="604" y="118">VIDEO</text>
+    <text class="h" x="604" y="136">Zone and tracker</text>
+    <text class="t" x="604" y="155">Lane polygon and trigger</text>
+    <text class="t" x="604" y="170">line; ByteTrack with</text>
+    <text class="t" x="604" y="185">buffered IoU</text>
+  </g>
+  <g data-box="views">
+    <rect class="box" x="784" y="100" width="170" height="108" rx="6"/>
+    <text class="h" x="796" y="122">Crop views</text>
+    <text class="t" x="796" y="141">4 paddings, 3 tight ones</text>
+    <text class="t" x="796" y="156">under 90 px wide; deskew;</text>
+    <text class="t" x="796" y="171">two-line stitch; 4× SR</text>
+    <text class="t" x="796" y="186">under 24 px tall</text>
+  </g>
+  <g data-box="ocr">
+    <rect class="box" x="784" y="268" width="170" height="108" rx="6"/>
+    <text class="h" x="796" y="290">Slot OCR</text>
+    <text class="t" x="796" y="309">CCT-S v2: probability of</text>
+    <text class="t" x="796" y="324">every character in every</text>
+    <text class="t" x="796" y="339">slot, for every view</text>
+  </g>
+  <g data-box="gram">
+    <rect class="box" x="592" y="268" width="170" height="108" rx="6"/>
+    <text class="h" x="604" y="290">Format grammar</text>
+    <text class="t" x="604" y="309">Each view decoded to the</text>
+    <text class="t" x="604" y="324">most probable valid</text>
+    <text class="t" x="604" y="339">Indian registration mark</text>
+  </g>
+  <g data-box="fuse">
+    <rect class="box" x="400" y="268" width="170" height="108" rx="6"/>
+    <text class="h" x="412" y="290">View fusion</text>
+    <text class="t" x="412" y="309">Views agreeing on layout:</text>
+    <text class="t" x="412" y="324">log-probabilities averaged,</text>
+    <text class="t" x="412" y="339">then decoded again</text>
+  </g>
+  <g data-box="conf">
+    <rect class="box" x="208" y="268" width="170" height="108" rx="6"/>
+    <text class="h" x="220" y="290">Confidence</text>
+    <text class="t" x="220" y="309">Fused probability scaled</text>
+    <text class="t" x="220" y="324">by view agreement, or a</text>
+    <text class="t" x="220" y="339">calibrated model; below</text>
+    <text class="t" x="220" y="354">0.10: unreadable</text>
+  </g>
+  <g data-box="rescue">
+    <rect class="box" x="16" y="268" width="170" height="108" rx="6"/>
+    <text class="h" x="28" y="290">Rescue</text>
+    <text class="t" x="28" y="309">Below 0.80 or unreadable:</text>
+    <text class="t" x="28" y="324">deblock, zoom, contrast,</text>
+    <text class="t" x="28" y="339">gamma, grey, SR copies;</text>
+    <text class="t" x="28" y="354">capped at 0.94</text>
+  </g>
+  <g data-box="mf">
+    <rect class="vid" x="16" y="436" width="170" height="116" rx="6"/>
+    <text class="tag" x="28" y="454">VIDEO</text>
+    <text class="h" x="28" y="472">Multi-frame fusion</text>
+    <text class="t" x="28" y="491">Reads of the 8 frames with</text>
+    <text class="t" x="28" y="506">the best image quality</text>
+    <text class="t" x="28" y="521">fused; their crops aligned</text>
+    <text class="t" x="28" y="536">(ECC), stacked, read again</text>
+  </g>
+  <g data-box="vlm">
+    <rect class="opt" x="208" y="436" width="170" height="116" rx="6"/>
+    <text class="tag" x="220" y="454">OPTIONAL</text>
+    <text class="h" x="220" y="472">Local VLM check</text>
+    <text class="t" x="220" y="491">Below 0.60: kept only if</text>
+    <text class="t" x="220" y="506">a candidate or one edit</text>
+    <text class="t" x="220" y="521">away; unreadable plates:</text>
+    <text class="t" x="220" y="536">Poor at most</text>
+  </g>
+  <g data-box="res">
+    <rect class="box" x="400" y="436" width="170" height="116" rx="6"/>
+    <text class="h" x="412" y="458">Result</text>
+    <text class="t" x="412" y="477">Plate or unreadable, with</text>
+    <text class="t" x="412" y="492">confidence and level:</text>
+    <text class="t" x="412" y="507">Good ≥ 0.95, Average</text>
+    <text class="t" x="412" y="522">≥ 0.80, else Poor; video:</text>
+    <text class="t" x="412" y="537">one event per vehicle</text>
+  </g>
+  <g data-box="toll">
+    <rect class="box" x="592" y="436" width="170" height="116" rx="6"/>
+    <text class="h" x="604" y="458">Toll decision</text>
+    <text class="t" x="604" y="477">Automatic only above</text>
+    <text class="t" x="604" y="492">0.95, else manual review;</text>
+    <text class="t" x="604" y="507">narrow plates and</text>
+    <text class="t" x="604" y="522">duplicates flagged</text>
+  </g>
+  <g data-box="out">
+    <rect class="box" x="784" y="436" width="170" height="116" rx="6"/>
+    <text class="h" x="796" y="458">Outputs</text>
+    <text class="t" x="796" y="477">CLI, Python and REST API;</text>
+    <text class="t" x="796" y="492">watchlist, SQLite events,</text>
+    <text class="t" x="796" y="507">signed webhooks,</text>
+    <text class="t" x="796" y="522">Prometheus metrics</text>
+  </g>
+  <path class="flow" d="M186 154.0H204"/>
+  <path class="flow" d="M378 154.0H396"/>
+  <path class="vflow" d="M570 154.0H588"/>
+  <path class="vflow" d="M762 154.0H780"/>
+  <path class="flow" d="M485.0 100V88Q485.0 82 491.0 82H863.0Q869.0 82 869.0 88V96"/>
+  <text class="lbl" x="677.0" y="76" text-anchor="middle">photos skip the tracker</text>
+  <path class="flow" d="M869.0 208V264"/>
+  <path class="flow" d="M784 322.0H766"/>
+  <path class="flow" d="M592 322.0H574"/>
+  <path class="flow" d="M400 322.0H382"/>
+  <path class="flow" d="M208 322.0H190"/>
+  <path class="vflow" d="M66 376V432"/>
+  <path class="vflow" d="M186 494.0H204"/>
+  <path class="flow" d="M136 376V392Q136 398 142 398H287.0Q293.0 398 293.0 404V432"/>
+  <text class="lbl" x="244.5" y="392" text-anchor="middle">photos</text>
+  <path class="flow" d="M378 494.0H396"/>
+  <path class="flow" d="M570 494.0H588"/>
+  <path class="flow" d="M762 494.0H780"/>
+  <text x="16" y="580" style="font-size:11px;fill:#666666">Code: drishti/imaging.py, detect/, track.py, geometry.py, ocr/, formats/, fusion.py, pipeline.py, tolling.py, server/</text>
+</svg>
