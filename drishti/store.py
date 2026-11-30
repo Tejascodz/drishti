@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -10,6 +11,20 @@ from pathlib import Path
 
 from .types import PlateEvent
 from .watchlist import WatchEntry, normalize_plate
+
+MAX_QUERY_ROWS = 10000
+_HASHED = re.compile(r"[0-9a-f]{64}")  # privacy.hash_plates stores lowercase HMAC-SHA256 hex
+MAX_PLATE_FILTER = 64  # a hashed plate is 64 hex characters
+
+
+def _remove_inside(root: Path, path: Path) -> None:
+    """Unlink `path` only if it is a .jpg file inside `root` (no symlink or ../ escapes)."""
+    try:
+        p = path.expanduser().resolve()
+        if p.suffix.lower() == ".jpg" and p.is_relative_to(root) and p.is_file():
+            p.unlink()
+    except (OSError, ValueError):
+        pass
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -54,8 +69,17 @@ class EventStore:
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
-    def add_event(self, ev: PlateEvent, plate_value: str | None = None) -> None:
+    def add_event(self, ev: PlateEvent, plate_value: str | None = None, hashed: bool = False) -> None:
+        """Store an event. With `hashed`, `plate_value` is the keyed hash of the plate and no
+        plate text is written anywhere in the row: the alternatives and the watchlist match
+        (which hold plate text) are dropped from the stored copy."""
         d = ev.to_dict()
+        hit = ev.watchlist_hit
+        if hashed:
+            d["plate"] = plate_value
+            d["alternatives"] = []
+            hit = {"level": hit.get("level"), "distance": hit.get("distance")} if hit else None
+            d["watchlist_hit"] = hit
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -63,7 +87,7 @@ class EventStore:
                     ev.event_id, ev.camera, ev.track_id, plate_value if plate_value is not None else ev.text,
                     ev.confidence, ev.fmt, ev.first_ts, ev.last_ts, ev.n_frames, ev.n_reads, ev.vehicle_type,
                     ev.vehicle_color, ev.direction, int(ev.low_confidence),
-                    json.dumps(ev.watchlist_hit) if ev.watchlist_hit else None, ev.crop_path, json.dumps(d), time.time(),
+                    json.dumps(hit) if hit else None, ev.crop_path, json.dumps(d), time.time(),
                 ),
             )
             self._conn.commit()
@@ -92,12 +116,14 @@ class EventStore:
               camera: str | None = None, limit: int = 100) -> list[dict]:
         sql, args = "SELECT payload, plate FROM events WHERE 1=1", []
         if plate:
+            if len(plate) > MAX_PLATE_FILTER:
+                raise ValueError(f"plate filter longer than {MAX_PLATE_FILTER} characters")
             if "*" in plate or "%" in plate:
                 sql += " AND plate LIKE ?"
                 args.append(plate.replace("*", "%").upper())
             else:
                 sql += " AND plate = ?"
-                args.append(normalize_plate(plate))
+                args.append(plate if _HASHED.fullmatch(plate) else normalize_plate(plate))
         if since is not None:
             sql += " AND last_ts >= ?"
             args.append(since)
@@ -108,7 +134,7 @@ class EventStore:
             sql += " AND camera = ?"
             args.append(camera)
         sql += " ORDER BY first_ts DESC LIMIT ?"
-        args.append(int(limit))
+        args.append(max(1, min(int(limit), MAX_QUERY_ROWS)))  # SQLite treats a negative LIMIT as no limit
         with self._lock:
             rows = self._conn.execute(sql, args).fetchall()
         out = []
@@ -118,12 +144,31 @@ class EventStore:
             out.append(d)
         return out
 
-    def purge_older_than(self, days: float) -> int:
-        cutoff = time.time() - days * 86400
+    def purge_older_than(self, days: float, crops_dir: str | Path | None = None) -> int:
+        """Delete events stored more than `days` ago, and their crop images.
+
+        Only files inside `crops_dir` are deleted, whatever the database says, so a
+        tampered crop_path cannot be used to delete other files. Crops in that folder
+        older than the cutoff are removed too (left behind by replaced events)."""
+        cutoff = time.time() - float(days) * 86400
         with self._lock:
+            paths = [p for (p,) in self._conn.execute(
+                "SELECT crop_path FROM events WHERE created_at < ? AND crop_path IS NOT NULL", (cutoff,))]
             cur = self._conn.execute("DELETE FROM events WHERE created_at < ?", (cutoff,))
             self._conn.commit()
-            return cur.rowcount
+            n = cur.rowcount
+        if crops_dir:
+            root = Path(crops_dir).expanduser().resolve()
+            if root.is_dir():
+                for p in paths:
+                    _remove_inside(root, Path(p))
+                for f in root.glob("*.jpg"):
+                    try:
+                        if f.stat().st_mtime < cutoff:
+                            _remove_inside(root, f)
+                    except OSError:
+                        pass
+        return n
 
     # watchlist -------------------------------------------------------------
     def watch_add(self, entry: WatchEntry) -> None:

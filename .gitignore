@@ -30,6 +30,14 @@ calibration.json
 *.jsonl
 runs/
 
+# Secrets
+.env
+.env.*
+kaggle.json
+access_token
+*.pem
+*.key
+
 # OS / editors
 .DS_Store
 .idea/

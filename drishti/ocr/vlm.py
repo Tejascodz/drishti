@@ -28,6 +28,7 @@ import numpy as np
 
 from ..formats.grammar import FormatGrammar
 from ..fusion import levenshtein
+from ..netsafe import check_url, open_url, read_capped
 
 log = logging.getLogger(__name__)
 
@@ -67,9 +68,9 @@ class VLMVerifier:
     def __init__(self, endpoint: str, model: str, api_key_env: str = "DRISHTI_VLM_KEY", timeout_s: float = 30.0,
                  backend: str = "ollama", region: str | None = None, keep_alive: str = "10m"):
         self.backend = backend.lower()
-        self.endpoint = endpoint.rstrip("/")
-        self.model = model
         self.api_key = os.environ.get(api_key_env, "")
+        self.endpoint = check_url(endpoint, "vlm.endpoint", carries_secret=bool(self.api_key)).rstrip("/")
+        self.model = model
         self.timeout = timeout_s
         self.keep_alive = keep_alive
         self.region_hint = _REGION_HINT.get(str(region or "").lower(), "")
@@ -81,8 +82,8 @@ class VLMVerifier:
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         req = urllib.request.Request(self.endpoint + path, data=json.dumps(body).encode(), headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            return json.loads(resp.read().decode())
+        with open_url(req, timeout=self.timeout) as resp:
+            return json.loads(read_capped(resp).decode())
 
     @staticmethod
     def _encode(crop: np.ndarray) -> str:
@@ -110,7 +111,7 @@ class VLMVerifier:
             try:
                 data = self._post("/api/chat", body)
             except urllib.error.HTTPError as exc:
-                detail = exc.read().decode(errors="ignore") if hasattr(exc, "read") else ""
+                detail = exc.read(64 * 1024).decode(errors="ignore") if hasattr(exc, "read") else ""
                 if self._send_think and "think" in detail.lower():
                     self._send_think = False  # model without a thinking switch
                     body.pop("think", None)
@@ -171,8 +172,8 @@ class VLMVerifier:
         info = {"backend": self.backend, "endpoint": self.endpoint, "model": self.model}
         try:
             if self.backend == "ollama":
-                with urllib.request.urlopen(self.endpoint + "/api/tags", timeout=5) as resp:
-                    names = [m.get("name", "") for m in json.loads(resp.read().decode()).get("models", [])]
+                with open_url(self.endpoint + "/api/tags", timeout=5) as resp:
+                    names = [m.get("name", "") for m in json.loads(read_capped(resp).decode()).get("models", [])]
                 info["reachable"] = True
                 info["installed_models"] = names
                 want = self.model if ":" in self.model else self.model + ":latest"
@@ -182,8 +183,8 @@ class VLMVerifier:
             else:
                 req = urllib.request.Request(self.endpoint + "/models",
                                              headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})
-                with urllib.request.urlopen(req, timeout=5) as resp:
-                    names = [m.get("id", "") for m in json.loads(resp.read().decode()).get("data", [])]
+                with open_url(req, timeout=5) as resp:
+                    names = [m.get("id", "") for m in json.loads(read_capped(resp).decode()).get("data", [])]
                 info["reachable"] = True
                 info["installed_models"] = names
                 info["model_present"] = self.model in names or not names

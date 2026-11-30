@@ -125,12 +125,14 @@ def cache_root(cache_dir: str | os.PathLike | None = None) -> Path:
 
 
 def _download(url: str, dest: Path) -> None:
+    if not url.startswith("https://"):
+        raise ValueError(f"refusing to download a model over a non-HTTPS URL: {url}")
     dest.parent.mkdir(parents=True, exist_ok=True)
     log.info("downloading %s", url)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".part")
     try:
         digest = hashlib.sha256()
-        with urllib.request.urlopen(url, timeout=120) as resp, os.fdopen(fd, "wb") as out:
+        with urllib.request.urlopen(url, timeout=120) as resp, os.fdopen(fd, "wb") as out:  # nosec B310 (https only, checked above)
             total, done = int(resp.headers.get("Content-Length") or 0) / 1e6, 0
             while chunk := resp.read(1 << 20):
                 digest.update(chunk)
