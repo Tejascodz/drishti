@@ -48,6 +48,7 @@ def main() -> int:
     ap.add_argument("--providers", default="cpu")
     ap.add_argument("--vlm-model", help="also check / read plates with this Ollama model")
     ap.add_argument("--verbose", action="store_true", help="print every case")
+    ap.add_argument("--json", help="also write the results to this JSON file")
     a = ap.parse_args()
 
     over = {"runtime": {"providers": a.providers}, "models": {"vehicle_detector": None}}
@@ -98,6 +99,20 @@ def main() -> int:
     print(f"| all | {len(total)} | {len(right)} ({100 * len(right) / max(len(total), 1):.0f}%) | "
           f"{np.mean(right) if right else 0:.2f} |")
     print(f"\nlatency per photo: median {1000 * np.median(lat):.0f} ms, p95 {1000 * np.percentile(lat, 95):.0f} ms")
+    if a.json:
+        import json
+
+        out = {
+            "what": "labelled photos shrunk to a plate width, JPEG-compressed, with and without blur",
+            "command": "python scripts/benchmark_degraded.py " + " ".join(sys.argv[1:]),
+            "jpeg_qualities": a.jpeg, "blur_sigmas": a.blur,
+            "by_width": [{"plate_width_px": w, "cases": len(stats[w]), "read": sum(ok for ok, _ in stats[w]),
+                          "mean_conf_when_right": round(float(np.mean([c for ok, c in stats[w] if ok])), 3)
+                          if any(ok for ok, _ in stats[w]) else None} for w in a.widths],
+            "latency_ms": {"median": round(1000 * float(np.median(lat)), 1),
+                           "p95": round(1000 * float(np.percentile(lat, 95)), 1)} if lat else None,
+        }
+        Path(a.json).write_text(json.dumps(out, indent=2) + "\n")
     return 0
 
 

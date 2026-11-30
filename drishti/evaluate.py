@@ -34,13 +34,23 @@ def _read_labels(path: str | Path) -> list[tuple[Path, list[str]]]:
     return out
 
 
+def _report_path(img_path: Path, root: Path) -> str:
+    """Image path as written in the report: relative to the labels file when possible, so a
+    shared report does not reveal the folder layout (or user name) of the machine it ran on."""
+    try:
+        return img_path.relative_to(root).as_posix()
+    except ValueError:
+        return img_path.name
+
+
 def evaluate(engine, labels_csv: str | Path, iou_free: bool = True) -> dict:
     items = []
     lat = []
+    root = Path(labels_csv).resolve().parent
     for img_path, gts in _read_labels(labels_csv):
         img = cv2.imread(str(img_path))
         if img is None:
-            items.append({"image": str(img_path), "error": "unreadable"})
+            items.append({"image": _report_path(img_path, root), "error": "unreadable"})
             continue
         t = time.perf_counter()
         res = engine.recognize(img)
@@ -63,7 +73,7 @@ def evaluate(engine, labels_csv: str | Path, iou_free: bool = True) -> dict:
                     "penalty": r.read.format_penalty,
                 },
             })
-        items.append({"image": str(img_path), "gt": gts, "preds": preds, "latency_ms": lat[-1]})
+        items.append({"image": _report_path(img_path, root), "gt": gts, "preds": preds, "latency_ms": lat[-1]})
 
     gt_total = sum(len(i.get("gt", [])) for i in items)
     hits = sum(sum(1 for g in i.get("gt", []) if any(p["text"] == g for p in i["preds"])) for i in items)

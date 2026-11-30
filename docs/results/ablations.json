@@ -1,0 +1,43 @@
+{
+  "what": "design checks behind the current defaults, measured before this file existed; per-item outputs were not kept",
+  "recorded_in": "docs/RESULTS.md and README.md at commit 0077ab9 (git show 0077ab9:docs/RESULTS.md)",
+  "crop_views": {
+    "setup": "6 real Indian photos (4 road photos, a night infrared toll frame, an overhead road camera) and 3 synthetic clips; trained detector",
+    "results": [
+      {"views": "3 default paddings", "photos_correct": 6, "photos": 6, "sum_confidence": 5.33, "clips_correct": 1, "clips": 3},
+      {"views": "3 tight paddings tuned on the clips", "photos_correct": 5, "photos": 6, "sum_confidence": 4.04, "clips_correct": 2, "clips": 3,
+       "note": "night infrared plate misread"},
+      {"views": "4 paddings (tight + default), the current default", "photos_correct": 6, "photos": 6, "sum_confidence": 5.32, "clips_correct": 2, "clips": 3}
+    ]
+  },
+  "bad_pixel_correction": {
+    "setup": "the same 6 photos read clean and with about 2% of the plate's pixels made dead or hot (a third as 2x2 clusters)",
+    "results": [
+      {"setting": "no correction", "clean_correct": 6, "defects_correct": 2, "photos": 6},
+      {"setting": "bad pixel correction (default on)", "clean_correct": 6, "defects_correct": 4, "photos": 6},
+      {"setting": "edge-enhanced view only", "clean_correct": 6, "defects_correct": 2, "photos": 6, "note": "no gain; a wrong clip read became more confident"}
+    ]
+  },
+  "super_resolution": {
+    "setup": "48 shrunk and compressed copies of the 4 sample photos (scripts/benchmark_degraded.py)",
+    "as_extra_opinion": {"read_without": 4, "read_with": 5, "cases": 48},
+    "as_replacement": "replacing the crops with restored ones made a 54 px plate read worse, so restorations only vote"
+  },
+  "not_kept": [
+    "test-time augmentation (9 to 75 shifted, scaled and rotated copies of one photo, log-probabilities averaged): no gain on single photos",
+    "Lanczos upscaling with unsharp masking, CLAHE alone, denoising before upscaling: no extra reads",
+    "running the rescue views on the tight crop as well: 35% slower, no extra read"
+  ],
+  "fine_tuned_ocr": {
+    "setup": "the 4 sample photos, every detector and OCR combination (scripts/compare_setups.py), Apple-silicon MacBook CPU",
+    "public_ocr": {"labelled_plates_read": 4, "of": 4, "mean_confidence_when_right": 0.95},
+    "first_fine_tuned_ocr": {"labelled_plates_read": 4, "of": 4, "mean_confidence_when_right": 0.65},
+    "decision": "not adopted: the same strings at confidences that would send every plate to manual review"
+  },
+  "green_ev_fine_tune": {
+    "setup": "OCR fine-tuned on synthetic plates including green EV styles",
+    "synthetic_green_accuracy": {"public": 0.27, "fine_tuned": 0.65},
+    "real_photos": "worse than the public OCR",
+    "decision": "not adopted"
+  }
+}

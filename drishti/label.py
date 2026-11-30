@@ -169,7 +169,7 @@ def write_review_page(out: Path, plates: list[dict], title: str = "plates") -> P
     data = json.dumps([
         {k: r.get(k) for k in ("crop", "status", "label", "suggestion", "ocr_text", "ocr_conf", "vlm_text", "alternatives", "two_line", "height")}
         for r in plates
-    ]).replace("</", "<\\/")
+    ]).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")  # inert inside <script>
     html = _REVIEW_HTML.replace("__DATA__", data).replace("__TITLE__", title.replace("<", ""))
     path = out / "review.html"
     path.write_text(html, encoding="utf-8")

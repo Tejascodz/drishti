@@ -83,7 +83,7 @@ def test_rest_api(engine):
         assert r.status_code == 200 and "plates" in r.json()
         assert c.post("/v1/watchlist", json={"plate": "KA05MX3021", "reason": "test"}).json()["ok"]
         assert c.get("/v1/watchlist").json()["entries"][0]["plate"] == "KA05MX3021"
-        assert c.post("/v1/recognize", files={"file": ("x.jpg", b"not an image", "image/jpeg")}).status_code == 400
+        assert c.post("/v1/recognize", files={"file": ("x.jpg", b"not an image", "image/jpeg")}).status_code == 415
         assert "drishti_requests_total" in c.get("/metrics").text
 
 

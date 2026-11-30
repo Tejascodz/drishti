@@ -1,0 +1,28 @@
+{
+  "what": "latency on a CPU-only machine, default models (drishti-yolo26s-in-960, cct-s-v2-global-model, realesr-general-x4v3, rf-detr-nano-384-coco)",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cores": 2,
+    "ram_gb": 7,
+    "os": "Linux",
+    "onnxruntime": "1.32.0",
+    "provider": "CPUExecutionProvider"
+  },
+  "bench_1080p_synthetic_frame": {
+    "command": "drishti bench --runs 30",
+    "plate_detector_ms": 441.12,
+    "ocr_per_crop_ms": 21.37,
+    "recognize_image_ms": 550.6,
+    "image_size": [
+      1080,
+      1920
+    ]
+  },
+  "sample_photos": {
+    "command": "drishti eval samples/labels.csv",
+    "photos": 4,
+    "per_photo_ms_p50": 1532.6,
+    "per_photo_ms_p95": 1674.6
+  },
+  "default_models_download_mb": 161
+}

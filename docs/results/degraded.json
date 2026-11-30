@@ -1,0 +1,36 @@
+{
+  "what": "labelled photos shrunk to a plate width, JPEG-compressed, with and without blur",
+  "command": "python scripts/benchmark_degraded.py samples/labels.csv --json docs/results/degraded.json",
+  "jpeg_qualities": [
+    60,
+    30
+  ],
+  "blur_sigmas": [
+    0.0,
+    0.8
+  ],
+  "by_width": [
+    {
+      "plate_width_px": 70,
+      "cases": 16,
+      "read": 5,
+      "mean_conf_when_right": 0.719
+    },
+    {
+      "plate_width_px": 55,
+      "cases": 16,
+      "read": 0,
+      "mean_conf_when_right": null
+    },
+    {
+      "plate_width_px": 45,
+      "cases": 16,
+      "read": 0,
+      "mean_conf_when_right": null
+    }
+  ],
+  "latency_ms": {
+    "median": 1255.1,
+    "p95": 1821.1
+  }
+}

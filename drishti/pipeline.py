@@ -12,12 +12,16 @@ Video path:   the same per frame, plus ByteTrack-style tracking; each track keep
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
+import math
+import os
 import threading
 import time
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
@@ -35,7 +39,8 @@ from .geometry import (corners_from_keypoints, crop_box, dark_text_on_light, des
                        text_band, two_line_views, warp_quad)
 from .ocr import SlotOCR
 from .ocr.vlm import from_config as vlm_from_config
-from .privacy import blur_region, plate_digest
+from .netsafe import check_url, is_plain_remote, open_url
+from .privacy import apply_retention, blur_region, plate_digest
 from .quality import dominant_color, plate_quality
 from .store import EventStore
 from .track import ByteTracker, Track
@@ -45,6 +50,21 @@ from .watchlist import Watchlist
 from .zones import Zones
 
 log = logging.getLogger(__name__)
+
+_WEBHOOKS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="drishti-webhook")
+_WEBHOOK_MAX_PENDING = 256
+_webhook_pending = 0
+_webhook_lock = threading.Lock()
+_RETENTION_EVERY_S = 3600.0
+
+
+def _sane_fps(fps) -> float:
+    """Container frame rates can be 0, NaN or absurd in broken or crafted files."""
+    try:
+        f = float(fps)
+    except (TypeError, ValueError):
+        return 25.0
+    return f if math.isfinite(f) and 0.1 <= f <= 1000.0 else 25.0
 
 
 class SuperResolver:
@@ -429,13 +449,17 @@ class Drishti:
     def process_video(self, source: str | int, camera: str = "cam0", output: str | None = None,
                       on_event: Callable[[PlateEvent], None] | None = None, max_frames: int | None = None,
                       store: EventStore | None = None, watchlist: Watchlist | None = None, realtime_ts: bool = False,
-                      on_health: Callable[[dict], None] | None = None) -> list[PlateEvent]:
+                      on_health: Callable[[dict], None] | None = None, learn_camera: bool = True) -> list[PlateEvent]:
+        """Process a file, stream URL or camera index. `learn_camera=False` (used for uploads
+        to the API) keeps the clip from updating the camera's learned bad pixel map."""
         cap = cv2.VideoCapture(int(source) if str(source).isdigit() else str(source))
         if not cap.isOpened():
             raise IOError(f"cannot open video source {source}")
-        fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        fps = _sane_fps(cap.get(cv2.CAP_PROP_FPS))
+        max_px = int(self.cfg.video.get("max_frame_pixels") or 0)
         writer = None
-        sess = self.session(camera, fps, on_event=on_event, store=store, watchlist=watchlist, on_health=on_health)
+        sess = self.session(camera, fps, on_event=on_event, store=store, watchlist=watchlist, on_health=on_health,
+                            learn_camera=learn_camera)
         every = max(1, int(self.cfg.video.every_n))
         idx = 0
         events: list[PlateEvent] = []
@@ -446,6 +470,8 @@ class Drishti:
                     break
                 if max_frames is not None and idx >= max_frames:
                     break
+                if max_px and frame.shape[0] * frame.shape[1] > max_px:
+                    raise ValueError(f"video frames are {frame.shape[1]}x{frame.shape[0]}, above video.max_frame_pixels")
                 ts = time.time() if realtime_ts else idx / fps
                 if idx % every == 0:
                     events.extend(e for e in sess.step(frame, idx, ts) if not e.provisional)
@@ -486,13 +512,14 @@ class VideoSession:
 
     def __init__(self, engine: Drishti, camera: str = "cam0", fps: float = 25.0,
                  on_event: Callable[[PlateEvent], None] | None = None, store: EventStore | None = None,
-                 watchlist: Watchlist | None = None, on_health: Callable[[dict], None] | None = None):
+                 watchlist: Watchlist | None = None, on_health: Callable[[dict], None] | None = None,
+                 learn_camera: bool = True):
         self.e = engine
         self.cfg = engine.cfg
         v = self.cfg.video
         self.tracker = ByteTracker(v.track_high_thresh, v.track_low_thresh, v.new_track_thresh, v.match_thresh, v.max_age,
                                    float(v.get("track_buffer", 0.3)), float(v.get("track_buffer_lost", 0.5)))
-        self.camera, self.fps = camera, fps
+        self.camera, self.fps = camera, _sane_fps(fps)
         self.on_event, self.store, self.watchlist = on_event, store, watchlist
         self.states: dict[int, _TrackState] = {}
         self.track_meta: dict[int, Track] = {}
@@ -500,7 +527,7 @@ class VideoSession:
         self._last_matches: list[tuple[Track, Detection]] = []
         self._vehicles: list[Detection] = []
         self.zones = Zones.from_config(self.cfg.get("zones"))
-        self.bpc = engine.make_bpc(learn=True, camera=camera) if engine.bpc is not None else None
+        self.bpc = engine.make_bpc(learn=learn_camera, camera=camera) if engine.bpc is not None else None
         hc = self.cfg.get("health") or {}
         self.health = CameraHealth.from_config(camera, hc) if hc.get("enabled", True) else None
         self.on_health = on_health
@@ -509,6 +536,13 @@ class VideoSession:
         self.crops_dir = expand_path(crops_dir) if crops_dir else None
         if self.crops_dir:
             self.crops_dir.mkdir(parents=True, exist_ok=True)
+        url = (self.cfg.get("alerts") or {}).get("webhook_url")
+        self.webhook_url = check_url(url, "alerts.webhook_url") if url else None
+        if self.webhook_url and is_plain_remote(self.webhook_url):
+            log.warning("alerts.webhook_url uses plain http: plate events cross the network unencrypted; use https")
+        self._retention_at = 0.0
+        if store is not None:
+            self._retention()
 
     # ------------------------------------------------------------------ step
     def step(self, frame: np.ndarray, frame_idx: int, ts: float | None = None) -> list[PlateEvent]:
@@ -593,6 +627,10 @@ class VideoSession:
             ev = self._finalize(t)
             if ev is not None:
                 events.append(ev)
+        if frame_idx % 256 == 0:  # a camera runs for months: forget timestamps no live track needs
+            lo = min((t.start_frame for t in self.track_meta.values()), default=frame_idx)
+            for k in [k for k in self.ts_of_frame if k < lo]:
+                del self.ts_of_frame[k]
         return events
 
     def _recent_height(self, t: Track) -> float:
@@ -635,8 +673,8 @@ class VideoSession:
         return e._to_read(fr, n_obs=st.n_reads, quality=max(st.best_quality, 0.0), n_views=len(obs))
 
     def _event_id(self, t: Track) -> str:
-        raw = f"{self.camera}|{t.track_id}|{t.start_frame}|{id(self)}"
-        return hashlib.sha1(raw.encode()).hexdigest()[:16]
+        raw = f"{self.camera}|{t.track_id}|{t.start_frame}|{id(self)}|{time.time_ns()}"
+        return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
     @staticmethod
     def _direction(t: Track) -> str | None:
@@ -736,24 +774,52 @@ class VideoSession:
                     blur_region(crop, BBox(0, 0, crop.shape[1], crop.shape[0]), pad=0.0)
                 cv2.imwrite(str(path), crop)
                 ev.crop_path = str(path)
-            self.store.add_event(ev, plate_value)
+            self.store.add_event(ev, plate_value, hashed=bool(pv.hash_plates and ev.text))
+            if time.monotonic() - self._retention_at > _RETENTION_EVERY_S:
+                self._retention()
         if self.on_event is not None:
             self.on_event(ev)
 
+    def _retention(self) -> None:
+        self._retention_at = time.monotonic()
+        try:
+            n = apply_retention(self.store, self.cfg)
+            if n:
+                log.info("retention: deleted %d events older than %s days", n, self.cfg.privacy.retention_days)
+        except Exception as exc:  # housekeeping must not stop recognition
+            log.warning("retention clean-up failed: %s", exc)
+
     def _webhook(self, ev: PlateEvent) -> None:
-        url = self.cfg.alerts.get("webhook_url")
+        """POST the event to alerts.webhook_url in the background. With the environment variable
+        named by alerts.webhook_secret_env set, the body is signed: X-Drishti-Signature: sha256=<hex
+        HMAC of the raw body>, so the receiver can check it came from this system."""
+        global _webhook_pending
+        url = self.webhook_url
         if not url:
             return
         body = json.dumps(ev.to_dict()).encode()
+        headers = {"Content-Type": "application/json", "User-Agent": "drishti-webhook"}
+        secret = os.environ.get(self.cfg.alerts.get("webhook_secret_env") or "DRISHTI_WEBHOOK_SECRET", "")
+        if secret:
+            headers["X-Drishti-Signature"] = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        with _webhook_lock:
+            if _webhook_pending >= _WEBHOOK_MAX_PENDING:
+                log.warning("webhook queue full; alert for event %s dropped", ev.event_id)
+                return
+            _webhook_pending += 1
 
         def _send():
+            global _webhook_pending
             try:
-                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-                urllib.request.urlopen(req, timeout=5).close()
+                req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                open_url(req, timeout=5).close()
             except Exception as exc:  # alerts must not stop recognition
                 log.warning("webhook failed: %s", exc)
+            finally:
+                with _webhook_lock:
+                    _webhook_pending -= 1
 
-        threading.Thread(target=_send, daemon=True).start()
+        _WEBHOOKS.submit(_send)
 
     # ------------------------------------------------------------- drawing
     def draw(self, frame: np.ndarray) -> np.ndarray:

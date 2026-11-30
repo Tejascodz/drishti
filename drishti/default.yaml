@@ -45,7 +45,7 @@ imaging:
 ocr:
   # Crop views read per detection; the decoder fuses the consistent ones.
   # Values are (horizontal, vertical) padding as a fraction of box size. The tight
-  # first view suits the default detector's loose boxes (docs/RESULTS.md); with
+  # first view suits the default detector's loose boxes (README, Results); with
   # yolo-v9 detectors the last three alone are enough.
   views:
     - [0.02, -0.06]
@@ -110,6 +110,7 @@ video:
   top_k_frames: 8              # best crops kept per track for multi-frame restoration
   mf_restore: true
   early_emit_confidence: 0.92  # emit a provisional event once this sure (gates, tolls)
+  max_frame_pixels: 40000000   # refuse videos with larger frames (8K is 33 MP)
 
 zones:
   # Fixed cameras (toll plazas, gates). Coordinates are fractions of the frame (0-1)
@@ -137,7 +138,7 @@ vlm:
 privacy:
   hash_plates: false           # store HMAC-SHA256 instead of plate text
   hmac_key_env: DRISHTI_HMAC_KEY
-  retention_days: 30
+  retention_days: 30           # stored events and their crops older than this are deleted; 0 keeps all
   blur_non_matches: false      # blur plates not on the watchlist in saved media
 
 storage:
@@ -146,5 +147,16 @@ storage:
   crops_dir: drishti_crops
 
 alerts:
-  webhook_url: null            # POST JSON here on a watchlist hit
+  webhook_url: null            # POST JSON here on a watchlist hit (https; redirects are not followed)
+  webhook_secret_env: DRISHTI_WEBHOOK_SECRET   # if set, bodies are signed: X-Drishti-Signature: sha256=<HMAC>
   watchlist_max_distance: 1.0  # confusion-weighted edit distance
+
+server:
+  # Limits for `drishti serve`. Requests are checked against the API key before
+  # their body is read, and bodies over the limit are cut off while they arrive.
+  max_image_mb: 25
+  max_image_pixels: 50000000   # decoded size: a 1 MB PNG can expand to gigabytes
+  max_video_mb: 512
+  max_video_frames: 18000      # per upload (10 minutes at 30 fps)
+  max_failed_auth: 20          # wrong keys per client address per minute before it gets 429
+  docs: false                  # serve /docs and /openapi.json

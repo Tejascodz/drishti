@@ -4,13 +4,14 @@
 #
 #   pip install kaggle
 #   export KAGGLE_API_TOKEN=...        # kaggle.com -> Settings -> API -> Generate New Token
-#   bash scripts/kaggle_train_ocr.sh   [kaggle-username] [path/to/labelled/plates]
+#   bash scripts/kaggle_train_ocr.sh   <kaggle-username> [path/to/labelled/plates]
 #
 # Afterwards:
 #   kaggle kernels status  <user>/drishti-ocr-v3
 #   kaggle kernels output  <user>/drishti-ocr-v3 -p models/ocr_in     # when it says COMPLETE
 set -euo pipefail
-USER_NAME=${1:-${KAGGLE_USER:-tejasss21}}
+USER_NAME=${1:-${KAGGLE_USER:-}}
+[ -n "$USER_NAME" ] || { echo "usage: bash scripts/kaggle_train_ocr.sh <kaggle-username> [labelled-plates-dir]"; exit 1; }
 REAL=${2:-data/ocr_real}
 DATASET="$USER_NAME/drishti"
 KERNEL="$USER_NAME/drishti-ocr-v3"
@@ -27,6 +28,8 @@ mkdir -p "$STAGE/data/drishti"
 git -C "$ROOT" archive HEAD | tar -x -C "$STAGE/data/drishti"
 if [ -d "$ROOT/$REAL" ]; then
   cp -r "$ROOT/$REAL" "$STAGE/data/ocr_real"
+  # the labelling journal holds absolute paths from this machine; training needs only crops/ and the CSVs
+  rm -f "$STAGE/data/ocr_real/labels.jsonl"
   echo "    real plates: $(ls "$STAGE/data/ocr_real"/annotations*.csv 2>/dev/null | wc -l) label file(s)"
 else
   echo "    no $REAL folder: training on synthetic plates only"

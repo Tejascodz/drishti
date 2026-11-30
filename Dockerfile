@@ -2,7 +2,8 @@
 # and install ".[gpu,server]" instead.
 #
 #   docker build -t drishti .
-#   docker run -p 8000:8000 -e DRISHTI_API_KEY=change-me -v drishti-data:/data drishti
+#   export DRISHTI_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+#   docker run -p 8000:8000 -e DRISHTI_API_KEY -v drishti-data:/data drishti
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 ffmpeg \
@@ -20,5 +21,5 @@ ENV DRISHTI__STORAGE__DB_PATH=/data/drishti.db \
 RUN drishti models pull
 VOLUME ["/data"]
 EXPOSE 8000
-# Set DRISHTI_API_KEY at run time: without it every /v1 endpoint is open to the network.
+# Set DRISHTI_API_KEY at run time: without it `drishti serve` refuses to listen on 0.0.0.0.
 CMD ["drishti", "serve", "--host", "0.0.0.0", "--port", "8000"]
