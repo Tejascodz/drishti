@@ -217,12 +217,27 @@ def cmd_serve(args) -> int:
         return 1
     import os
 
+    # uploaded videos may only read the uploaded file itself: no URLs or other files named inside them
+    os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "protocol_whitelist;file")
+    from .netsafe import is_loopback
     from .server.app import API_KEY_ENV, create_app
 
-    if args.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get(API_KEY_ENV):
-        print(f"warning: serving on {args.host} without an API key; anyone on the network can read events "
-              f"and edit the watchlist. Set {API_KEY_ENV}.", file=sys.stderr)
-    uvicorn.run(create_app(args.config), host=args.host, port=args.port, log_level="info")
+    key = os.environ.get(API_KEY_ENV, "")
+    if not key and not is_loopback(args.host):
+        if not args.insecure_no_auth:
+            print(f"refusing to serve on {args.host} without an API key: anyone who can reach this port could read "
+                  f"stored plates and change the watchlist.\n  export {API_KEY_ENV}=$(python -c 'import secrets; "
+                  f"print(secrets.token_urlsafe(32))')\nor pass --insecure-no-auth on a network you fully trust.",
+                  file=sys.stderr)
+            return 2
+        print(f"warning: serving on {args.host} without an API key (--insecure-no-auth)", file=sys.stderr)
+    if key and len(key) < 24:
+        print(f"warning: {API_KEY_ENV} is short ({len(key)} characters); use 32 or more random characters",
+              file=sys.stderr)
+    if not is_loopback(args.host):
+        print("note: the API speaks plain HTTP; put it behind a TLS reverse proxy outside a trusted network",
+              file=sys.stderr)
+    uvicorn.run(create_app(args.config), host=args.host, port=args.port, log_level="info", server_header=False)
     return 0
 
 
@@ -375,8 +390,17 @@ def cmd_watch(args) -> int:
 
 
 def cmd_events(args) -> int:
+    from .config import load_config
+    from .privacy import plate_filter
+
+    cfg = load_config(args.config)
+    try:
+        plate = plate_filter(args.plate, cfg.get("privacy"))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     st = _store(args)
-    for e in st.query(plate=args.plate, limit=args.limit, camera=args.camera):
+    for e in st.query(plate=plate, limit=args.limit, camera=args.camera):
         print(json.dumps(e))
     return 0
 
@@ -438,6 +462,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("serve", help="run the REST API")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--insecure-no-auth", action="store_true",
+                   help="allow a non-loopback --host without DRISHTI_API_KEY (trusted networks only)")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("eval", help="evaluate on a labelled CSV (image_path,plate_text)")

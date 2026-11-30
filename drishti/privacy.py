@@ -9,6 +9,7 @@ import os
 import cv2
 import numpy as np
 
+from .config import expand_path
 from .types import BBox
 
 
@@ -20,6 +21,26 @@ def plate_digest(text: str, key_env: str = "DRISHTI_HMAC_KEY") -> str:
         raise RuntimeError(f"privacy.hash_plates is on but {key_env} is not set")
     norm = "".join(ch for ch in text.upper() if ch.isalnum())
     return hmac.new(key.encode(), norm.encode(), hashlib.sha256).hexdigest()
+
+
+def plate_filter(plate: str | None, privacy_cfg) -> str | None:
+    """The value to look a plate up by in the event store: the plate itself, or its keyed
+    hash when plates are stored hashed (then wildcards cannot work and are refused)."""
+    if not plate or not (privacy_cfg or {}).get("hash_plates"):
+        return plate
+    if "*" in plate or "%" in plate:
+        raise ValueError("wildcard plate searches are not possible when privacy.hash_plates is on")
+    return plate_digest(plate, privacy_cfg.get("hmac_key_env", "DRISHTI_HMAC_KEY"))
+
+
+def apply_retention(store, cfg) -> int:
+    """Delete stored events (and their crops) older than privacy.retention_days.
+    0 or null keeps everything. Returns the number of events deleted."""
+    days = (cfg.get("privacy") or {}).get("retention_days")
+    if not days or float(days) <= 0:
+        return 0
+    crops = (cfg.get("storage") or {}).get("crops_dir")
+    return store.purge_older_than(float(days), crops_dir=expand_path(crops) if crops else None)
 
 
 def blur_region(img: np.ndarray, bbox: BBox, pad: float = 0.15) -> None:

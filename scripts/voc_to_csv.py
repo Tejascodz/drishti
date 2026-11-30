@@ -12,14 +12,18 @@ from __future__ import annotations
 import argparse
 import csv
 import os
-import xml.etree.ElementTree as ET
+try:  # safer parser for annotation files from unknown sources, when installed
+    import defusedxml.ElementTree as ET
+except ImportError:
+    # Python's bundled expat refuses entity-expansion attacks and ElementTree never fetches external entities
+    import xml.etree.ElementTree as ET  # nosec B405
 from pathlib import Path
 
 TEXT_KEYS = ("number_plate_text", "plate_text", "text", "license_plate_text", "number")
 
 
 def plate_texts(xml_path: Path) -> tuple[str | None, list[str]]:
-    root = ET.parse(xml_path).getroot()
+    root = ET.parse(xml_path).getroot()  # nosec B314 (see the import above)
     fname = root.findtext("filename")
     texts = []
     for obj in root.iter("object"):
