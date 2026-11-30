@@ -25,6 +25,23 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - Higher dependency floors (FastAPI, Starlette, python-multipart, OpenCV, Pillow, onnx);
   CI actions pinned to commit SHAs; model downloads HTTPS only.
 
+### Documentation
+- README rewritten as the single document: measured results with intervals, a hand-drawn
+  architecture diagram, usage, related work and limitations. `docs/RESULTS.md`,
+  `docs/TRAINING.md` and `docs/RESEARCH.md` are folded into it.
+- Result files in `docs/results/`, each naming the command that produced it; new
+  `scripts/benchmark_grammar.py`, `scripts/benchmark_video.py`, `scripts/make_figures.py`
+  and `scripts/screenshot_review.py`; `scripts/benchmark_degraded.py --json`.
+- `tests/test_readme.py`: README links, images and anchors resolve, the chart matches its
+  data, and the headline numbers match the result files.
+- Four README images of unknown licence removed; the sample-photo images regenerated with
+  the current pipeline.
+
+### Changed
+- `drishti eval` reports give image paths relative to the labels file, not absolute paths.
+- `scripts/kaggle_train_ocr.sh` leaves the labelling journal (absolute local paths) out of
+  the Kaggle upload, and has no default Kaggle user name.
+
 ### Added
 - `scripts/check_models.py`: validates a detector + OCR pair (loads, shapes, OCR vs its
   plate config, comparison with the public OCR) and runs them together.

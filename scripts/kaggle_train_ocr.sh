@@ -28,6 +28,8 @@ mkdir -p "$STAGE/data/drishti"
 git -C "$ROOT" archive HEAD | tar -x -C "$STAGE/data/drishti"
 if [ -d "$ROOT/$REAL" ]; then
   cp -r "$ROOT/$REAL" "$STAGE/data/ocr_real"
+  # the labelling journal holds absolute paths from this machine; training needs only crops/ and the CSVs
+  rm -f "$STAGE/data/ocr_real/labels.jsonl"
   echo "    real plates: $(ls "$STAGE/data/ocr_real"/annotations*.csv 2>/dev/null | wc -l) label file(s)"
 else
   echo "    no $REAL folder: training on synthetic plates only"

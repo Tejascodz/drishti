@@ -1,324 +1,381 @@
+<div align="center">
+
 # Drishti
 
+**Number plate recognition for Indian roads, for photos, video files and live camera streams on an ordinary CPU.**
+
+Drishti reads each vehicle's plate once, with a confidence you can act on. Plates it cannot support are reported as unreadable instead of guessed, so a toll lane or a gate can act automatically when Drishti is sure and send the rest to a person.
+
 [![CI](https://github.com/Tejascodz/drishti/actions/workflows/ci.yml/badge.svg)](https://github.com/Tejascodz/drishti/actions/workflows/ci.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+[![Detector model: AGPL-3.0](https://img.shields.io/badge/default%20detector-AGPL--3.0-lightgrey.svg)](#license)
 
-Number plate recognition for Indian roads. Drishti reads plates in photos, video files and
-RTSP streams on an ordinary CPU, tracks each vehicle across frames, and reports one fused
-reading per vehicle with a calibratable confidence. A plate it cannot read is reported as
-unreadable rather than guessed.
+[Overview](#overview) · [Quickstart](#quickstart) · [How it works](#how-it-works) · [Results](#results) · [Usage](#usage) · [Related work](#related-work) · [Limitations](#limitations) · [Reproducing](#reproducing-the-results) · [Security](#security) · [License](#license)
 
-![Review page: two Haryana traffic plates read in one photo, a small 75 px plate HP839617 recovered by the rescue views at 0.82 and HR85A0398 at 0.95, both matching their labels](docs/images/review_page_two_plates.jpg)
-## Contents
+</div>
 
-[Results](#results) · [How it works](#how-it-works) · [Quick start](#quick-start) ·
-[Your own models](#your-own-models) · [Command line](#command-line) · [Python](#python) ·
-[REST API](#rest-api) · [Toll and gantry cameras](#toll-and-gantry-cameras) ·
-[Configuration](#configuration) · [Training](#training) · [Project layout](#project-layout) ·
-[Development](#development) · [Security and privacy](#security-and-privacy) ·
-[Limitations](#limitations) · [Licence](#licence)
+![Four Indian road photos read by Drishti. Each is annotated with its plate boxes, and under each photo the enlarged plate crop is shown with the text read and its confidence level: TN22DA5047 at 0.98 Good, HR85A0398 at 0.96 Good, GJ02CG3862 at 0.96 Good and DL1CR9541 at 0.95 Average. Small background plates are marked with a question mark because they are too small to read.](docs/images/results.jpg)
 
-## Results
+<sub>The four sample photos (`scripts/fetch_samples.sh`) read with the default models; drawn by `scripts/make_readme_images.py`. Distant plates marked `?` are reported as unreadable. DL1CR9541 is read at 0.947, shown rounded, which is just below Good (0.95).</sub>
 
-| Test | Result |
-|---|---|
-| Plate detection, 2,082 validation photos (37 Indian + 2,045 Roboflow) | trained YOLO26-s 960: recall **96.1%**, precision **97.5%**, small-plate recall **86.0%** (public yolo-v9-s-608: 93.6% / 96.4% / 79.3%) |
-| Plate detection, Roboflow v13 test split (1,020 photos) | public yolo-v9-s-608: recall 94.8%, precision 98.0% |
-| 4 labelled Indian road photos (GJ, TN, DL, HR) | all 4 plates read by every detector × OCR combination; public OCR confidence 0.95, first fine-tuned OCR 0.65 |
-| Same photos shrunk to 70 / 55 / 45 px wide plates, JPEG q60–30 (48 cases) | 4 / 16 at 70 px, none below; reading, not detection, is the limit (see [`docs/RESULTS.md`](docs/RESULTS.md)) |
-| 600 heavily degraded synthetic Indian plates, same OCR | exact match 37.2% with free decoding → **50.2%** with the Indian format grammar |
-| Synthetic approaching-vehicle clips, 60 frames each | 2 of 3 plates correct at track level (0.85, 0.99) from 22% and 70% correct single frames; the third is one character short and flagged low-confidence (0.34) |
-| Latency, 2-core CPU, 1080p | detector ≈ 150 ms, OCR ≈ 30 ms per batch of crop views, 300–650 ms per photo |
+<table>
+<tr>
+<td align="center" width="33%"><h3>96.1%</h3>plate detection recall<br><sub>public yolo-v9-s-608: 93.6%<br>precision 97.5% vs 96.4%</sub></td>
+<td align="center" width="33%"><h3>86.0%</h3>recall on plates under 24 px tall<br><sub>public detector: 79.3%<br>487 plates, 95% CI 82.7–88.8%</sub></td>
+<td align="center" width="33%"><h3>+10.9 points</h3>exact reads from the Indian format grammar<br><sub>44.1% → 55.0% on 1,800 synthetic plates<br>198 reads fixed, 1 broken</sub></td>
+</tr>
+</table>
 
-To check reads by eye, `scripts/review_reads.py` builds a page with each original photo next to
-Drishti's output and every plate enlarged with its text, confidence, plate width, other guesses and,
-given a labels file, whether it matches:
+<sub>Detection: 2,082 validation photos, of which only 37 are Indian (the rest are Roboflow License Plate Recognition v13, mostly Vietnamese), measured on a Kaggle T4 with the trained PyTorch weights; overall recall and precision have no interval because per-plate counts were not kept. On 500 further held-out photos the trained detector is level with the public one (F1 0.980 vs 0.978) and its precision is lower (98.0% vs 98.2%). Reading: synthetic plates, one OCR read each, same OCR both ways. Reading real photos is measured on 4 labelled photos only. Sources: [`docs/results/`](docs/results/).</sub>
 
-![Review page: a dashcam photo of a Delhi car, the original next to Drishti's output, and the plate crop read as DL1CR9541 at 0.93, matching its label](docs/images/review_page.jpg)
+## Overview
 
-<sub>`python scripts/review_reads.py samples --labels samples/labels.csv --out review` on the DL dashcam sample.</sub>
+Global plate readers struggle on Indian roads: state-specific formats, high-security plate fonts, two-line plates on two-wheelers, white, yellow, green and black colour schemes, and cameras that are far away, mounted high or working at night. Drishti pairs a plate detector trained for Indian roads with a public OCR model and keeps the OCR's full probability for every character in every position. With those probabilities it can search for the most probable plate that is actually valid in India, combine several crops of the same plate and several video frames, and report how much the evidence agrees.
 
-![Review page: two Haryana traffic plates read in one photo, a small 75 px plate HP839617 recovered by the rescue views at 0.82 and HR85A0398 at 0.95, both matching their labels](docs/images/review_page_two_plates.jpg)
+- **Format-aware decoding.** An exact search for the most probable valid Indian registration mark: real state codes (including TS→TG, OR→OD, UA→UK), series letters without I or O, Delhi's short RTO codes, Bharat, vintage, temporary, armed-forces and diplomatic layouts.
+- **Several opinions, fused only when they agree.** Crop views, super-resolved copies, enhanced rescue copies and video frames are averaged at the probability level only if they agree on the plate's layout, so one bad view cannot outvote the rest.
+- **Confidence you can act on.** Every read has a confidence and a level (Good, Average, Poor). Tolling is automatic only above 0.95; rescued and model-checked reads are capped below that. A logistic calibration can be fitted on your own labelled frames.
+- **Video and camera operations.** Tracking, one event per vehicle, lane zones and trigger lines, de-duplication across overlapping cameras, bad pixel correction and camera health alerts.
+- **Local by default.** ONNX Runtime on CPU, with presets for NVIDIA (TensorRT), Apple silicon and small edge boxes. Nothing leaves the machine unless you configure a webhook or a remote model endpoint.
 
-<sub>Two plates in one photo: the 75 px wide plate is read from tight crops and recovered by the rescue views
-(marked *rescued*), the nearer one reads at 0.95. Both match their labels.</sub>
+Ships as a command line tool (`drishti`), a Python library, a REST API server with a Docker image, and Kaggle notebooks to train the detector and the OCR.
 
-### More real photos
-
-Night infrared, a dark junction camera and dusk traffic, read with the same default models:
-
-![Night infrared photo of a car from behind, plate read as FGZ9559 at 0.88](docs/images/review_night_ir.jpg)
-
-<sub>Infrared night frame: FGZ9559 at 0.88.</sub>
-
-![Junction camera at night, only headlights and the plate visible, plate read as MH02FR2933 at 0.94](docs/images/review_night_camera.jpg)
-
-<sub>Junction camera at night (camera caption blurred): MH02FR2933 at 0.94.</sub>
-
-![Dusk traffic with two plates: a 126 px plate read as HR98U0864 at 0.57 after rescue, and a 66 px plate reported as unreadable with its best guesses shown separately](docs/images/review_dusk_two_plates.jpg)
-
-<sub>Dusk traffic: HR98U0864 is recovered by the rescue views but kept at Poor (0.57) for review; the 66 px
-plate further back is reported as unreadable, its guesses shown separately and never used as a reading.</sub>
-
-![A green EV plate KA·53HS·3074 shown four ways: original colour, grayscale, contrast-enhanced and binarised](docs/images/green_ev_plate_views.jpg)
-
-<sub>The open problem: a green EV plate with dots and an emblem (KA·53HS·3074). The colour, grayscale,
-enhanced and binarised views above are all clear to a person, but the public OCR has never seen this style
-and reads none of them. A fine-tune on synthetic plates of this style scored far higher on synthetic
-validation but read real photos worse, so it was not adopted; real labelled green plates are needed.</sub>
-
-Method, data and every intermediate experiment: [`docs/RESULTS.md`](docs/RESULTS.md).
-The labelled sets are small; treat the reading results as smoke tests until you run
-`drishti eval` on footage from your own camera.
-
-## How it works
-
-```
-frame ─► plate detector ─► crop views ─► slot OCR ─► Indian format grammar ─┐
-  │      YOLO26 (ONNX)     3-4 paddings,  CCT, per-slot  state codes, I/O rule, │
-  │                         deskew,        probabilities  BH / VA / army / ...  ▼
-  │                         two-line,                                 fused read per photo
-  │                         4x super-res                      unreadable ─► rescue views
-  └─► vehicle detector ─► tracker ─► per-track evidence ─► multi-frame fusion ─► event
-      RF-DETR (optional)  ByteTrack,    best frames by       logit averaging +    plate, confidence,
-                          buffered IoU  image quality        aligned frame stack  alternatives, vehicle
-                                                     low confidence ─► local VLM check (optional)
-```
-
-| Stage | What it does | Code |
-|---|---|---|
-| Plate detection | YOLOv9 end-to-end, YOLO26 end-to-end (detect or 4-corner pose) and raw Ultralytics heads, detected from the ONNX output shape; large frames are tiled for distant plates | `drishti/detect/plate.py` |
-| Crop views | Each plate is cropped at several paddings, rectified from detector corners or deskewed, and stacked plates are also stitched into one line | `drishti/geometry.py` |
-| OCR | fast-plate-ocr compatible slot OCR; the full slot × character probability matrix is kept, not only the arg-max | `drishti/ocr/slot_ocr.py` |
-| Format grammar | Exact search for the most probable *valid* registration mark: real state codes (incl. TS→TG, OR→OD, UA→UK), series letters without I/O, Delhi short RTO codes, Bharat, vintage, temporary, armed-forces and diplomatic layouts. `GJO2CG3862` → `GJ02CG3862` | `drishti/formats/` |
-| Fusion | Views and frames that agree on layout are combined by weighted log-probability averaging, then decoded again | `drishti/fusion.py` |
-| Super-resolution | Small or unsure plates are also read from a Real-ESRGAN 4x restored crop; the restored read is an extra opinion fused with the others, never a replacement | `drishti/pipeline.py` |
-| Small plates | Plates under 90 px wide are read from tight crops only, so the few pixels per character are not shrunk further | `drishti/pipeline.py` |
-| Rescue | Unreadable or low-confidence plates are re-read through deblocked (upscale + non-local-means), zoomed, contrast-enhanced, gamma-corrected and best-channel copies; a rescued read is capped below the auto-charge threshold | `drishti/imaging.py` |
-| Video | ByteTrack-style tracking with buffered IoU, frame selection by image quality, ECC-registered stacking of the best crops, one event per vehicle with direction, type and colour | `drishti/track.py`, `drishti/pipeline.py` |
-| Confidence | String probability × cross-view agreement, or a logistic model fitted on your labelled data (`drishti calibrate`) | `drishti/fusion.py`, `drishti/evaluate.py` |
-| VLM check | Optional: a local vision-language model (Ollama) re-reads low-confidence plates; its answer counts only if it is a valid plate and one of the OCR's candidates or one edit away. Plates the OCR cannot read at all are read by the VLM alone, accepted only as a valid plate and always sent to manual review. The VLM sees only the characters' band, with light-on-dark plates (green EV, black rental) turned into dark-on-light negatives | `drishti/ocr/vlm.py`, `drishti/geometry.py` |
-
-Design principles:
-
-* **Abstain rather than guess.** A plate that no view can read with enough support is reported
-  as unreadable, with the OCR's best guesses shown separately for review, never as a reading.
-* **Only valid plates.** Every reading is decoded against the Indian registration format, so
-  an output is always a plate that can exist.
-* **Several opinions, fused only when they agree.** Crop views, restored crops and video frames
-  are combined only if they agree on the layout; a lone outlier cannot outvote the rest.
-* **Honest confidence.** Rescued, VLM-only and low-agreement reads are capped below the
-  automatic-tolling threshold and go to manual review.
-* **Local by default.** Inference runs on your machine. The optional VLM is off by default and
-  talks to a local Ollama; images leave the machine only if you point `vlm.endpoint` elsewhere.
-
-Design background and sources: [`docs/RESEARCH.md`](docs/RESEARCH.md).
-
-## Quick start
+## Quickstart
 
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/Tejascodz/drishti.git && cd drishti
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[server,track]"
-drishti models pull                     # detector, OCR, super-resolution, vehicle model: ~170 MB, checksum-verified
-bash scripts/fetch_samples.sh samples   # 4 labelled Indian road photos
-
-drishti image samples --save-vis out    # prints each plate, writes annotated copies to out/
-drishti eval samples/labels.csv         # recognition rate, precision, character accuracy
+git clone https://github.com/Tejascodz/drishti.git && cd drishti && pip install -e ".[server,track]"
 ```
 
-The default plate detector is Drishti's YOLO26-s model trained for Indian roads, downloaded
-from this repository's [releases](https://github.com/Tejascodz/drishti/releases); the OCR is the
-public fast-plate-ocr CCT-S v2 model; small or unsure plates also get a Real-ESRGAN super-resolved
-crop as an extra opinion (`models.sr_model`, `null` to disable).
+Use a virtual environment (`python -m venv .venv && source .venv/bin/activate`) if your system Python refuses packages.
 
-NVIDIA GPUs: `pip install -e ".[gpu]"` and `--config configs/gpu-server.yaml` (TensorRT,
-FP16). Apple silicon: `--config configs/apple-silicon.yaml` runs the detector on CoreML; the
-OCR always runs on CPU, where it is fast and CoreML can stall.
-
-## Your own models
-
-The defaults (trained detector, public OCR) are the best combination measured so far. To use
-your own models, copy the ONNX files into `models/` (git-ignored) and point a copy of the
-template `models/drishti.yaml` at them:
+Download the default models (161 MB, each checked against a pinned SHA-256) and four labelled sample photos, then read them:
 
 ```bash
-python scripts/check_models.py --detector models/my_detector.onnx \
-    --ocr models/ocr_in/best.onnx --ocr-config models/ocr_in/best_plate_config.yaml
-drishti --config models/drishti.yaml image photos/ --save-vis out
+drishti models pull
+bash scripts/fetch_samples.sh samples
+drishti image samples --save-vis out
 ```
 
-| Script | Purpose |
-|---|---|
-| `scripts/check_models.py` | Validates a detector + OCR pair: ONNX loads, input/output shapes, OCR output vs its plate config, comparison with the public OCR it was fine-tuned from, then the full pipeline on labelled photos |
-| `scripts/review_reads.py` | HTML page for checking reads by eye: every photo annotated, every plate crop enlarged with its text, confidence and alternatives |
-| `scripts/compare_setups.py` | Every public/own detector × OCR combination, plus your models with the local VLM, on one labelled CSV, as a table and per-photo reads |
-| `scripts/benchmark_degraded.py` | Accuracy on shrunk, JPEG-compressed, blurred copies of labelled photos (small and messaging-app plates); `--vlm-model` adds the local VLM |
-| `scripts/make_readme_images.py` | The results image above, from photos you may publish |
+Expected output (timings depend on the machine; annotated copies go to `out/`):
 
-```bash
-python scripts/review_reads.py photos/ --config models/drishti.yaml --out review && open review/index.html
-python scripts/compare_setups.py samples/labels.csv --vlm-model qwen3-vl:2b
+```console
+in_dl_dashcam.png: 1 plate found  [1104 ms]
+  1. DL1CR9541    confidence 0.95 (Average)
+in_gj_street.jpg: 2 plates found  [1960 ms]
+  1. unreadable   (too small to read, 37 px wide)  best guess: OJ1IIDIJI1 (very unsure, check by eye)
+  2. GJ02CG3862   confidence 0.96 (Good)
+in_hr_traffic.jpg: 2 plates found  [1678 ms]
+  1. HP839617     confidence 0.81 (Average)  (read after zoom / contrast / brightness retry)
+  2. HR85A0398    confidence 0.96 (Good)
+in_tn_highway.jpg: 2 plates found  [1509 ms]
+  1. unreadable   (too small to read, 64 px wide)  best guess: IN124B, TN124682, TN124692 (very unsure, check by eye)
+  2. TN22DA5047   confidence 0.98 (Good)
 ```
 
-Labelled CSVs are `image_path,plate_text`, paths relative to the CSV, several plates in one
-photo separated by `|`.
+Best guesses for unreadable plates are printed for a person to check; they are never reported as readings. To score the reads against the labels:
 
-## Command line
+```console
+$ drishti eval samples/labels.csv
+{
+  "images": 4,
+  "gt_plates": 5,
+  "recognition_rate": 1.0,
+  "precision": 1.0,
+  "char_accuracy": 1.0,
+  "abstained": 2,
+  "mean_conf_correct": 0.9311,
+  ...
+}
+```
+
+## How it works
+
+![Flow of one plate through Drishti. Row one: input, bad pixel correction, plate detector, then for video a lane zone and tracker, then crop views. Row two, right to left: slot OCR, format grammar, view fusion, confidence and rescue. Row three: multi-frame fusion for video, an optional local vision-language model check, the result with its confidence level, the toll decision and the outputs.](docs/images/architecture.svg)
+
+**Bad pixel correction** (`drishti/imaging.py`). A pixel brighter or darker than every neighbour by more than 40 grey levels, in a 3×3 or 5×5 ring, is replaced by the median of its neighbourhood. Character strokes are never isolated, so they survive. In video, pixels that are flagged in most frames, or that never change while their neighbourhood does, form a per-camera map that is saved and reused. On a 30 px tall plate a single hot pixel can turn a 0 into an 8.
+
+**Plate detector** (`drishti/detect/plate.py`). YOLO26-s at 960 px input, trained on Indian and Roboflow photos (`training/kaggle/`). YOLOv9 end-to-end and raw Ultralytics heads are also supported and recognised from the ONNX output shape. Frames 3,360 px or wider are also read in overlapping tiles so distant plates keep their pixels.
+
+**Crop views** (`drishti/geometry.py`). Each plate is cut at four paddings, or three tight ones when it is under 90 px wide (wide paddings shrink small characters further), deskewed when the detector gives no corners, and stitched into one line when it may be a two-line plate. Plates under 24 px tall also get 4× super-resolved copies (Real-ESRGAN). Super-resolution can invent strokes, so its copies are extra opinions, never replacements.
+
+**Slot OCR and format grammar** (`drishti/ocr/slot_ocr.py`, `drishti/formats/`). The OCR (fast-plate-ocr CCT-S v2) returns a probability for every character in each of its 10 slots. The grammar then searches for the most probable sequence that is a valid plate under the active region pack, so `GJO2CG3862` becomes `GJ02CG3862`. In `auto` mode a plate that fits no Indian layout falls back to free decoding instead of being forced into one. Region packs are YAML files; a Brazil pack ships as an example.
+
+**Fusion and confidence** (`drishti/fusion.py`). Views whose decoded strings have the same length and are within a small edit distance of the weighted vote are averaged in log-probability space and decoded once more. Confidence is the fused string probability × (0.5 + 0.5 × agreement), or a logistic model fitted with `drishti calibrate`. Below 0.10 the text is withheld and the plate is reported as unreadable.
+
+**Rescue** (`drishti/imaging.py`). Plates below 0.80, or unreadable, get a second look through deblocked, zoomed, contrast-enhanced, gamma-corrected, best-channel grey and super-resolved copies, fused with the original views by the same rule. A rescued read is capped at 0.94, below the automatic-tolling threshold.
+
+**Video** (`drishti/track.py`, `drishti/pipeline.py`). ByteTrack-style tracking with buffered IoU keeps small, fast plates on one track. Each track keeps the reads of its 8 best frames by image quality (size, sharpness, contrast, exposure) and its 8 best crops, which are aligned with ECC and averaged into restored images that are read as well. A vehicle produces one stored event when it crosses the trigger line or when its track ends; a provisional event can be emitted earlier once a track is above 0.92, and a later change of read is published as a correction.
+
+**Local model check** (`drishti/ocr/vlm.py`, optional, off by default). A local vision-language model in Ollama re-reads plates below 0.60. Its answer counts only if it is a valid plate and one of the OCR's candidates or one edit from the top read. Plates the OCR cannot read at all may be read by the model alone, but only as a valid plate and at Poor confidence.
+
+**Toll decision** (`drishti/tolling.py`). Automatic only above 0.95; everything else goes to manual review with a reason. Plates narrower than the 100 px guideline and repeats from overlapping cameras are flagged.
+
+## Results
+
+![Dot plot comparing Drishti with its baselines. Plate detection recall: public detector 93.6%, Drishti 96.1%. Precision: 96.4% and 97.5%. Recall on plates under 24 px tall: 79.3% and 86.0%, with non-overlapping 95% intervals. Exact reads of synthetic plates: 44.1% without the grammar and 55.0% with it, also with non-overlapping 95% intervals.](docs/images/results.svg)
+
+**Setup.** Detection was measured once, at the end of the training run that produced release v0.1.0 (Kaggle T4, IoU ≥ 0.5, score ≥ 0.30). Everything else was measured on a 2-core Intel Xeon at 2.30 GHz with 7 GB of RAM, CPU only, one run each, with the default configuration. Intervals are 95% Wilson intervals, given wherever per-item counts were recorded.
+
+| Measurement | Data | Baseline | Drishti |
+|---|---|---|---|
+| Plate detection recall | 2,082 validation photos | 93.6% (public yolo-v9-s-608) | **96.1%** |
+| Plate detection precision | same | 96.4% | **97.5%** |
+| Recall, plates under 24 px tall | 487 plates in those photos | 79.3% (75.4–82.6) | **86.0% (82.7–88.8)** |
+| Plate detection F1 | 500 further held-out photos | 0.978 | 0.980 |
+| Recall, plates under 24 px tall | 84 plates in those photos | 91.7% (83.8–95.9) | 92.9% (85.3–96.7) |
+| Exact reads, one OCR read per plate | 1,800 synthetic single-line plates | 44.1% (41.8–46.4), no grammar | **55.0% (52.7–57.3)** |
+| Labelled plates read | 4 sample photos, 5 plates | | 5 of 5 (56.6–100), precision 100% |
+
+The grammar fixed 198 synthetic reads and broke 1 (exact McNemar test p < 10⁻⁵⁰). On the 500 extra photos the two detectors differ by one small plate, which is not a meaningful difference.
+
+**Small, compressed plates.** The sample photos shrunk until the plate is 70, 55 or 45 px wide, saved as JPEG at quality 60 and 30, with and without blur (16 cases per width). The detector finds the plate every time; reading is what fails.
+
+| Plate width | Read exactly | Mean confidence when right |
+|---|---|---|
+| 70 px | 5 of 16 (31%, 14–56) | 0.72 |
+| 55 px | 0 of 16 | |
+| 45 px | 0 of 16 | |
+
+**Video.** Each sample photo turned into a 60-frame clip that starts wide, with the plate tiny, and closes in under blur, noise and JPEG artefacts (`scripts/benchmark_video.py`). Four clips are a smoke test, not a benchmark.
+
+| Plate | Single frames read correctly | Track-level read |
+|---|---|---|
+| GJ02CG3862 | 7 of 36 frames with a read | correct, 0.54 (Poor: manual review) |
+| TN22DA5047 | 12 of 20 | correct, 0.92 (Average) |
+| DL1CR9541 | 26 of 29 | correct, 0.99 (Good) |
+| HR85A0398 | 4 of 30 | correct, 0.55 (Poor: manual review) |
+
+**Speed** (same 2-core CPU). Plate detector 441 ms on a 1080p frame, OCR 21 ms per crop view, 551 ms for a whole synthetic 1080p frame with one plate (`drishti bench`). The sample photos take 1.5 s each at the median, because each has several plates and some go through the rescue views and super-resolution.
+
+**What did not work, and is not used.**
+
+- An extra edge-enhanced OCR view gave no gain and made one wrong clip read more confident; it is off (`imaging.edge_enhance`). Bad pixel correction is on: on 6 photos with about 2% of plate pixels made defective it raised correct reads from 2 to 4, with clean photos unchanged.
+- Crop views tuned on synthetic clips misread a real night-infrared plate (5 of 6 real photos instead of 6 of 6); the default uses tight and wide views together.
+- Replacing crops with super-resolved ones made a 54 px plate worse; as an extra opinion, super-resolution raised the 48 degraded cases from 4 to 5 read.
+- Test-time augmentation (9 to 75 shifted and scaled copies of one photo) gave no gain, nor did Lanczos upscaling with sharpening, contrast enhancement alone or denoising before upscaling.
+- The first fine-tuned OCR read the same 4 of 4 sample plates at a mean confidence of 0.65 instead of 0.95, which would send every plate to manual review. A fine-tune on synthetic green EV plates raised synthetic green accuracy from 27% to 65% but read real photos worse. Neither is used; the public OCR is the default.
+
+Raw numbers and their commands: [`docs/results/`](docs/results/).
+
+## Usage
+
+### Command line
 
 | Command | Purpose |
 |---|---|
-| `drishti image PATH... [--save-vis DIR] [--json] [--debug DIR]` | Read plates in photos or folders; `--debug` saves every crop the OCR reads and prints its read of each |
-| `drishti video SOURCE [--save-vis out.mp4] [--out events.jsonl] [--store]` | File, RTSP/HTTP stream or webcam index; one event per vehicle |
-| `drishti toll PHOTO` | Toll decision: automatic above the confidence threshold, otherwise manual review |
-| `drishti zones SOURCE --out zones.jpg` | Frame with a 0–1 grid for choosing a lane polygon and trigger line |
+| `drishti image PATH... [--save-vis DIR] [--json] [--debug DIR]` | Read plates in photos or folders; `--debug` saves every crop the OCR reads |
+| `drishti video SOURCE [--save-vis out.mp4] [--out events.jsonl] [--store]` | A file, RTSP or HTTP stream, or webcam index; one event per vehicle |
+| `drishti toll PHOTO` | Automatic or manual-review decision for the main plate |
+| `drishti zones SOURCE --out zones.jpg` | A frame with a 0–1 grid, for drawing a lane polygon and trigger line |
 | `drishti eval labels.csv [--report eval.json]` | Recognition rate, precision, character accuracy, confidence gap, latency |
 | `drishti calibrate eval.json` | Fit the confidence model on an evaluation report |
-| `drishti label PATH... --out DIR` | Label plate text with the OCR and a local VLM; disagreements go to an offline review page |
+| `drishti label PATH... --out DIR` | Label plates with the OCR and a local model; disagreements go to an offline review page |
 | `drishti watch add\|remove\|list PLATE` | Watchlist with confusion-aware matching (`O`≈`0`, `1`≈`I`) |
 | `drishti events [--plate 'KA05*']` | Query stored events |
 | `drishti serve [--host --port]` | REST API |
-| `drishti bench` | Detector, OCR and full-photo latency on this machine |
-| `drishti vlm-check` | Is the local VLM reachable and installed |
-| `drishti models pull\|list` | Download or list the models |
+| `drishti bench` | Detector, OCR and full-image latency on this machine |
+| `drishti vlm-check` | Whether the local vision-language model is reachable and installed |
+| `drishti models pull\|list` | Download or list models |
 
-Common options: `--config FILE` (repeatable, later files win), `--region india|brazil|generic|pack.yaml`,
-`--providers auto|cpu|cuda|tensorrt|coreml|openvino`, `--no-vehicles`, `--vlm`.
+Common options: `--config FILE` (repeatable; later files win), `--region india|brazil|generic|pack.yaml`, `--providers auto|cpu|cuda|tensorrt|coreml|openvino`, `--no-vehicles`, `--vlm`.
 
-## Python
+Labelled CSVs have the columns `image_path,plate_text`, with paths relative to the CSV and several plates in one photo separated by `|`. To check reads by eye, `scripts/review_reads.py` builds a page with each photo, its annotated copy and every plate enlarged:
+
+![Review page for one photo: the original next to Drishti's output, and two plate crops. HP839617, 75 px wide, read at 0.81 Average after the rescue views, and HR85A0398, 108 px wide, read at 0.96 Good, each listed with other guesses and marked as matching its label.](docs/images/review_page_two_plates.jpg)
+
+<details>
+<summary>Another review example</summary>
+
+![Review page for a dashcam photo: the original next to Drishti's output and the plate crop, read as DL1CR9541 at 0.95 Average, 118 px wide, matching its label.](docs/images/review_page.jpg)
+
+</details>
+
+### Python
 
 ```python
 from drishti import Drishti, load_config
 
-eng = Drishti(load_config("models/drishti.yaml"))
+eng = Drishti(load_config())
+for plate in eng.recognize("samples/in_hr_traffic.jpg"):
+    r = plate.read
+    print(r.text, round(r.confidence, 2), r.level, [t for t, _ in r.alternatives[:3]])
+# HP839617 0.81 Average ['HP839617', 'HP839612', 'HP839517']
+# HR85A0398 0.96 Good ['HR85A0398', 'HR95A0398', 'HR85A0399']
 
-for plate in eng.recognize("photo.jpg"):
-    print(plate.read.text, plate.read.confidence, plate.read.level, plate.read.alternatives[:3])
+print(eng.toll("samples/in_hr_traffic.jpg"))
+# {'action': 'auto', 'vrn': 'HR85A0398', 'plate': 'HR85A0398', 'confidence': 0.9589, 'level': 'Good', 'reasons': []}
 
-events = eng.process_video("clip.mp4", on_event=lambda e: print(e.text, e.confidence, e.direction))
+events = eng.process_video("clip.mp4", on_event=lambda e: print(e.text, e.confidence, e.level))
 ```
 
-## REST API
+### REST API
 
 ```bash
-export DRISHTI_API_KEY=$(openssl rand -hex 32)      # a long random key; keep it out of git
+export DRISHTI_API_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
 drishti serve --host 0.0.0.0 --port 8000
-curl -H "X-API-Key: $DRISHTI_API_KEY" -F file=@photo.jpg http://localhost:8000/v1/recognize
+curl -H "X-API-Key: $DRISHTI_API_KEY" -F file=@samples/in_hr_traffic.jpg http://localhost:8000/v1/recognize
+```
+
+Each plate in the response looks like this (shortened):
+
+```json
+{"bbox": [547, 736, 655, 772], "plate": {"text": "HR85A0398", "confidence": 0.9589, "confidence_level": "Good",
+ "alternatives": [{"text": "HR85A0398", "confidence": 0.9589}, {"text": "HR95A0398", "confidence": 0.0058}], "rescued": false}}
 ```
 
 | Method | Path | Description |
 |---|---|---|
 | POST | `/v1/recognize` | Photo → plates (`?annotate=true` adds an annotated JPEG) |
-| POST | `/v1/recognize/video` | Video → one event per vehicle (`?persist=true` stores them) |
 | POST | `/v1/toll` | Photo → automatic or manual-review decision |
-| GET | `/v1/events` | `?plate=KA05*&camera=&since=&limit=` |
+| POST | `/v1/recognize/video` | Video → one event per vehicle (`?persist=true` stores them) |
+| GET | `/v1/events` | Stored events: `?plate=KA05*&camera=&since=&limit=` |
 | GET, POST, DELETE | `/v1/watchlist` | Manage the watchlist |
-| GET | `/healthz`, `/metrics` | Models and providers; Prometheus metrics |
+| GET | `/v1/status` | Models and execution providers |
+| GET | `/metrics` | Prometheus metrics |
+| GET | `/healthz` | Liveness only, no key needed |
 
-With `DRISHTI_API_KEY` set, every `/v1` endpoint requires `X-API-Key: <key>` or
-`Authorization: Bearer <key>`; `drishti serve` warns when it listens beyond localhost without one.
+Every route except `/healthz` needs `X-API-Key: <key>` or `Authorization: Bearer <key>` when `DRISHTI_API_KEY` is set, and `drishti serve` refuses to listen beyond localhost without it. Images must be JPEG, PNG, WebP or BMP up to 25 MB and 50 megapixels; videos MP4, MOV, AVI, MKV/WebM or MPEG-TS up to 512 MB.
 
-Docker (CPU, non-root, models baked in, data in a volume):
+Docker (CPU, non-root, models included, data in a volume):
 
 ```bash
 docker build -t drishti .
-docker run -p 8000:8000 -e DRISHTI_API_KEY -v drishti-data:/data drishti   # passes the key from your shell
+docker run -p 8000:8000 -e DRISHTI_API_KEY -v drishti-data:/data drishti
 ```
 
-## Toll and gantry cameras
+### Configuration
+
+Defaults live in [`drishti/default.yaml`](drishti/default.yaml), with every key documented. Override them with `--config FILE` (repeatable, later files win) or environment variables such as `DRISHTI__VIDEO__MAX_AGE=45`.
+
+| Preset | For |
+|---|---|
+| `configs/toll-booth.yaml` | One lane, overhead camera, lane polygon and trigger line |
+| `configs/highway-mlff.yaml` | Barrier-free gantries: fast vehicles, few frames per plate |
+| `configs/edge-cpu.yaml` | Raspberry Pi 5, NUC, older laptops: smaller models, fewer views |
+| `configs/gpu-server.yaml` | NVIDIA with TensorRT FP16 (`pip install -e ".[gpu]"`) |
+| `configs/apple-silicon.yaml` | Detector on CoreML; the OCR stays on CPU |
+| `models/drishti.yaml` | Template for your own detector and OCR files |
+
+<details>
+<summary>Main configuration keys</summary>
+
+| Key | Default | Meaning |
+|---|---|---|
+| `models.plate_detector` | `drishti-yolo26s-in-960` | Hub name or ONNX path; `yolo-v9-s-608-license-plate-end2end` is the MIT alternative |
+| `models.ocr` | `cct-s-v2-global-model` | Slot OCR (fast-plate-ocr compatible) |
+| `models.sr_model` | `realesr-general-x4v3` | Super-resolution for small plates; `null` turns it off |
+| `models.vehicle_detector` | `rf-detr-nano-384-coco` | Vehicle type and colour; `null` turns it off |
+| `detection.plate_conf` | 0.30 | Minimum detector score |
+| `ocr.small_plate_px` | 90 | Below this width only tight crop views are read |
+| `ocr.rescue_below` / `ocr.rescue_max_confidence` | 0.80 / 0.94 | When rescue views run, and the cap on what they return |
+| `recognition.region` | `india` | Format pack: `india`, `brazil`, `generic` or a YAML path |
+| `recognition.calibration` | `null` | JSON from `drishti calibrate` |
+| `recognition.abstain_below` | 0.10 | Withhold the text below this confidence |
+| `tolling.levels` | Good 0.95, Average 0.80 | Confidence bands |
+| `tolling.auto_min` | 0.95 | Automatic transactions only above this |
+| `imaging.bad_pixel` | on | Bad pixel correction |
+| `video.top_k_frames` | 8 | Frames and crops kept per track for fusion |
+| `zones.roi`, `zones.trigger_line` | `null` | Lane polygon and trigger line |
+| `vlm.enabled` | false | Local model check (Ollama, `qwen3-vl:2b`) |
+| `privacy.hash_plates` | false | Store HMAC-SHA256 hashes instead of plate text |
+| `privacy.retention_days` | 30 | Delete stored events and crops older than this |
+| `server.max_image_mb` / `server.max_video_mb` | 25 / 512 | Upload limits |
+
+</details>
+
+<details>
+<summary>Toll plazas and barrier-free gantries</summary>
 
 A camera above a lane, looking down at the front plates of approaching vehicles:
 
 ```bash
 drishti zones rtsp://cam/lane3 --out zones.jpg       # pick the lane polygon and trigger line off the grid
-drishti --config models/drishti.yaml --config configs/toll-booth.yaml video rtsp://cam/lane3 --camera lane-3 --store
+drishti --config configs/toll-booth.yaml video rtsp://cam/lane3 --camera lane-3 --store
 ```
 
-* **Lane zone (`roi`).** Plates outside the polygon (next lane, queue, roadside) are ignored.
-* **Trigger line.** When a plate crosses it in `trigger_direction`, the event is emitted at
-  once from every frame seen so far: one decision per vehicle at the barrier. If later frames
-  change the read, a correction event (`corrects: <event_id>`) follows.
-* **Barrier-free (MLFF) gantries.** `configs/highway-mlff.yaml`: few frames per plate, wide
-  tracking buffers, plates that never reach the line are still reported.
+Plates outside the lane polygon are ignored. When a plate crosses the trigger line in the configured direction, the event is emitted at once from every frame seen so far; if later frames change the read, a correction event (`corrects: <event_id>`) follows. `configs/highway-mlff.yaml` is tuned for barrier-free gantries.
 
 How Drishti maps to the Indian MLFF ANPR camera specification (IHMCL):
 
 | Requirement | Drishti |
 |---|---|
-| Confidence level on every read | `confidence_level` Good / Average / Poor on every read and event |
+| Confidence level on every read | Good / Average / Poor on every read and event |
 | Camera-only transaction above 95% confidence | `drishti toll`, `engine.toll()`: automatic only above `tolling.auto_min` (0.95) |
-| Bad pixel correction | Per-frame hot/dead pixel and demosaic-cluster correction, plus a learned per-camera stuck-pixel map (`imaging.bad_pixel`) |
-| Edge enhancement | Optional unsharp-masked OCR view, kept only when it agrees with the others (`imaging.edge_enhance`) |
+| Bad pixel correction | Per-frame outlier correction and a learned per-camera map (`imaging.bad_pixel`) |
+| Edge enhancement | Optional extra OCR view (`imaging.edge_enhance`), off by default |
 | Plate pixel density (100–150 px wide) | `plate_width_px` on every event; narrower plates are flagged |
 | Lane reconfiguration in software | `zones`: polygon, trigger line, direction |
 | Overlapping cameras, no duplicates | `dedupe`: the same plate from another camera within a window is marked `duplicate_of` |
-| Maintenance | Camera health alerts: dark, overexposed, soft (dirty window), blocked, frozen, moved, sensor defects |
-| IR night vision | Synthetic training data includes infrared night frames |
+| Maintenance | Camera health alerts: dark, overexposed, soft, blocked, frozen, moved, sensor defects |
 
-Thresholds mean something only after calibration on labelled frames from the lane camera:
-`drishti eval labels.csv --report eval.json`, then `drishti calibrate eval.json`.
+Thresholds mean something only after calibration on labelled frames from the lane camera: `drishti eval labels.csv --report eval.json`, then `drishti calibrate eval.json`.
 
-## Configuration
+</details>
 
-Defaults live in [`drishti/default.yaml`](drishti/default.yaml), each key documented. Override
-with `--config FILE` (repeatable; later files win) or environment variables
-(`DRISHTI__VIDEO__MAX_AGE=45`).
+<details>
+<summary>Training your own detector and OCR</summary>
 
-| Preset | For |
-|---|---|
-| `models/drishti.yaml` | Template for your own detector and OCR files |
-| `configs/toll-booth.yaml` | One lane, overhead camera, lane polygon and trigger line |
-| `configs/highway-mlff.yaml` | Barrier-free gantries, fast vehicles |
-| `configs/edge-cpu.yaml` | Raspberry Pi 5, NUC, older laptops: small models, two views |
-| `configs/gpu-server.yaml` | NVIDIA, TensorRT FP16 |
-| `configs/apple-silicon.yaml` | CoreML detector |
+Labelling runs on your machine with a local vision model in Ollama; training runs on Kaggle's free T4 GPUs.
 
-Presets that choose models (`edge-cpu`, `gpu-server`, `apple-silicon`) go before
-`models/drishti.yaml` when combined, so your models win.
+1. **Label real plates.** `ollama pull qwen3-vl:2b`, then `drishti label photos/ --out data/ocr_real`. The OCR and the vision model read every plate independently; agreements are accepted, disagreements go to `data/ocr_real/review.html`, where Enter accepts, typing corrects and Esc marks a plate unreadable. Folders of ready-cut plates use `--crops`.
+2. **Train.** Upload the project and the labelled folder as private Kaggle datasets, or run `bash scripts/kaggle_train_ocr.sh <kaggle-username> data/ocr_real`, which uploads both and starts the OCR notebook. Run `training/kaggle/drishti_detector_kaggle.ipynb` and `training/kaggle/drishti_ocr_kaggle.ipynb` with GPU T4 and internet on, using *Save & Run All (Commit)*. Both notebooks score the current and the new model on the same validation set. The OCR notebook renders synthetic Indian plates (`training/synth/render_plates.py`: HSRP layouts, colour schemes, two-line plates, overhead geometry, infrared), splits real crops by plate number, and validates on real, hard synthetic and green EV plates.
+3. **Compare before switching.** `python scripts/check_models.py --detector models/my_detector.onnx --ocr models/my_ocr.onnx --ocr-config models/my_ocr_plate_config.yaml` checks shapes and configs and runs both together; `python scripts/compare_setups.py samples/labels.csv --ocr ...` scores every detector and OCR combination on one labelled set. Point a copy of `models/drishti.yaml` at whichever wins.
 
-Formats are YAML region packs in `drishti/formats/packs/` (`india`, `brazil`); a country is a
-few lines of classes, sets and patterns.
+Rules that matter more than the model: split by plate, not by image, so frames of one car never sit on both sides; validate on real plates; crop training plates the way inference crops them. Keep a labelled set from your own camera that is never trained on, and calibrate on it.
 
-## Training
+</details>
 
-Labelling runs locally with a vision model in Ollama; training runs on Kaggle's free T4 GPUs.
+## Related work
 
-1. `drishti label photos/ --out data/ocr_real` reads every plate with the OCR and the VLM
-   independently. Agreements are accepted; the rest are fixed in an offline review page.
-2. Run `training/kaggle/drishti_detector_kaggle.ipynb` and `drishti_ocr_kaggle.ipynb`.
-   The OCR notebook (v3) fine-tunes the public OCR on 120,000 synthetic plates plus your real
-   crops, checks GPU, internet and inputs in its first minutes, and scores the public and the
-   new model on real, hard synthetic and green EV plates. Both notebooks report the current
-   and the new model on the same validation set.
-3. Check and compare the exported models (`scripts/check_models.py`,
-   `scripts/compare_setups.py`) before pointing `models/drishti.yaml` at them.
+| Project | What it is | How Drishti differs |
+|---|---|---|
+| [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) and [fast-alpr](https://github.com/ankandrew/fast-alpr) | Slot-based plate OCR models for many countries, and a detector-plus-OCR pipeline (MIT) | Drishti uses fast-plate-ocr's CCT-S v2 model and keeps its per-slot probabilities, which the Indian grammar, multi-view fusion and video fusion need |
+| [open-image-models](https://github.com/ankandrew/open-image-models) | YOLOv9 plate detectors (MIT) | The MIT-licensed alternative detector in Drishti; the default is a YOLO26-s trained on Indian roads |
+| [Indian Licence Plate Dataset in the wild](https://arxiv.org/abs/2111.06054) | An Indian plate dataset paper with a segmentation detector and an LPRNet OCR; the data is not public | Drishti ships trained models and a full pipeline; its sample photos come from that project's demo folder |
+| [Open-LPR](https://github.com/faisalthaheem/open-lpr) | A plate reader built on the Qwen3-VL vision-language model | Drishti uses a vision-language model only as an optional check, limited to valid plates and capped confidences |
+| [PaddleOCR](https://pypi.org/project/paddleocr/) | General-purpose text detection and recognition | General text, no plate formats; Drishti's decoding works on per-slot probabilities |
+| [MF-LPR²](https://arxiv.org/abs/2508.14797v1) and the [ICPR 2026 low-resolution plate competition](https://arxiv.org/pdf/2604.22506) | Research on reading low-resolution plates from several frames | Drishti applies the shared ideas, multi-frame fusion and layout constraints, in a CPU pipeline. It has not been evaluated on that competition's data |
 
-Full guide: [`docs/TRAINING.md`](docs/TRAINING.md). Synthetic Indian plate generator (HSRP
-layouts; white, yellow, green EV, black rental, army and diplomatic colour schemes; dotted and
-hyphenated separators; emblems; thin aftermarket strips; two-line plates; overhead geometry;
-infrared): `training/synth/render_plates.py`.
+## Limitations
 
-## Project layout
+- **Small evidence for reading real photos.** Detection is validated on 2,082 photos, but only 37 are Indian. Reading is checked on 4 labelled sample photos, 48 degraded copies of them, 4 synthetic clips and 1,800 synthetic plates. Run `drishti eval` on labelled frames from your own camera before relying on the numbers above.
+- **Green EV plates** with dotted separators or emblems (for example KA·53HS·3074) are not read by the public OCR. A synthetic-only fine-tune did not help on real photos; real labelled green plates are needed.
+- **Plates under about 60 px wide** are at the information limit. At 55 px and below, none of the degraded sample plates were read.
+- **Small two-line plates** (two-wheelers at a distance) are the weakest case.
+- **No corner (keypoint) detector** ships, so perspective is corrected by deskewing. `training/detector/` can train a YOLO26-pose corner model given 4-corner labels.
+- **Confidence is not calibrated** for your camera until `drishti calibrate` has been run on your labelled data.
+- **CPU speed.** About 0.5 to 1.5 s per photo on 2 CPU cores. No GPU, TensorRT or CoreML timings are published here.
+- **The API speaks plain HTTP** and does not time out half-open connections; put it behind a TLS reverse proxy outside a trusted network.
 
+## Reproducing the results
+
+Every number above is in [`docs/results/`](docs/results/), and each file names the command that produced it.
+
+```bash
+bash scripts/fetch_samples.sh samples
+drishti eval samples/labels.csv --report eval.json                         # docs/results/samples_eval.json
+python scripts/benchmark_grammar.py --out docs/results/grammar.json         # 1,800 synthetic plates
+python scripts/benchmark_degraded.py samples/labels.csv --json docs/results/degraded.json
+python scripts/benchmark_video.py samples/labels.csv --json docs/results/video.json
+drishti bench --runs 30                                                     # docs/results/latency.json
 ```
-drishti/                 library
-  detect/                plate and vehicle detectors
-  ocr/                   slot OCR, VLM verifier
-  formats/               format grammar, region packs, confusable glyphs
-  pipeline.py            image and video engine
-  fusion.py track.py     evidence fusion, tracking
-  imaging.py geometry.py image clean-up, crops, rectification, two-line stitching
-  server/ cli.py         REST API, command line
-configs/                 deployment presets
-models/                  your config (ONNX weights are git-ignored)
-scripts/                 model checks, review page, comparisons, samples, README images
-training/                synthetic plates, OCR and detector recipes, Kaggle notebooks
-docs/                    RESULTS, TRAINING, RESEARCH
-tests/                   pytest suite
+
+Detection results (`docs/results/detector.json`) come from `training/kaggle/drishti_detector_kaggle.ipynb`, which needs the Kaggle datasets it names. The design checks in `docs/results/ablations.json` were run before the result files existed and record where their numbers were first written down.
+
+Figures:
+
+```bash
+python scripts/make_figures.py                                              # docs/images/results.svg
+python scripts/make_readme_images.py samples --count 4 --out docs/images    # docs/images/results.jpg
+python scripts/review_reads.py samples --labels samples/labels.csv --out review
+python scripts/screenshot_review.py review --pick in_hr_traffic.jpg=review_page_two_plates.jpg \
+    --pick in_dl_dashcam.png=review_page.jpg --out docs/images             # needs Playwright
 ```
+
+`docs/images/architecture.svg` is drawn by hand from the code; the component descriptions in [How it works](#how-it-works) name the file behind each box.
 
 ## Development
 
@@ -328,46 +385,32 @@ ruff check drishti scripts tests training
 pytest
 ```
 
-CI runs lint and tests on Python 3.10 and 3.12 for every push and pull request. See
-[`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CHANGELOG.md`](CHANGELOG.md).
+CI runs lint and the tests on Python 3.10 and 3.12 for every push and pull request. `tests/test_readme.py` checks that every link, image and anchor in this README resolves and that the results chart matches its data. See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
-## Security and privacy
+```
+drishti/            library: pipeline.py, fusion.py, track.py, imaging.py, geometry.py, tolling.py, health.py
+  detect/           plate and vehicle detectors (ONNX)
+  ocr/              slot OCR, local vision-language model client
+  formats/          format grammar and region packs (india, brazil)
+  server/           REST API
+configs/            deployment presets
+models/             template config for your own models (weights are not committed)
+scripts/            benchmarks, figures, review pages, model checks, sample download
+training/           synthetic plates, detector and OCR recipes, Kaggle notebooks
+docs/               README images and result files
+tests/              pytest suite
+```
 
-* Set `DRISHTI_API_KEY` to a long random value whenever the API is reachable from a network, and
-  put it behind HTTPS (a reverse proxy) outside a trusted LAN; the Docker image runs as a non-root user.
-* Every model the hub downloads is verified against a pinned SHA-256; a mismatching file is
-  discarded.
-* Plate numbers are personal data in many jurisdictions. `privacy.hash_plates`,
-  `privacy.blur_non_matches` and `privacy.retention_days` cover storage; datasets, camera
-  frames, databases and weights are kept out of the repository.
-* Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
+## Security
 
-Use ANPR only where you are permitted to.
+The API refuses to listen beyond localhost without `DRISHTI_API_KEY`. The key is checked before a request body is read, and clients that send wrong keys repeatedly are blocked for a minute. Uploads are limited by size, format and decoded pixel count, and errors return no internal details. Model downloads are HTTPS only and checked against pinned SHA-256 digests. Plates can be stored as keyed hashes, old events and crops are deleted after `privacy.retention_days`, webhooks can be signed, and outbound requests never follow redirects. `tests/test_security.py` exercises these defences.
 
-## Limitations
+Deployment guidance and how to report a vulnerability privately: [`SECURITY.md`](SECURITY.md). Plate numbers are personal data in many jurisdictions; use ANPR only where you are permitted to.
 
-* The bundled OCR is the public global model; the first Indian fine-tuning run is not yet
-  better (see [Results](#results)).
-* Green EV plates with dotted separators or emblems (e.g. `KA·53HS·3074`) are not read by
-  the public OCR. Fine-tuning on synthetic plates raised synthetic green accuracy from 27% to
-  65% but made reads on real photos worse, so it was not adopted: real labelled green plates are
-  the missing piece.
-* Plates below about 60 px wide are at the information limit: super-resolution and rescue
-  views help a little, but cannot recover characters that are not in the pixels.
-* Small two-line plates (two-wheelers at a distance) are the weakest case.
-* The detectors have no corner head, so perspective is corrected by deskewing; a YOLO26-pose
-  corner model can be trained with `training/detector/`.
-* Confidence is uncalibrated until `drishti calibrate` is run on labelled data from your camera.
+## License
 
-## Licence
+Drishti's code is released under the [MIT License](LICENSE).
 
-Drishti is released under the [MIT licence](LICENSE).
+Models downloaded at run time keep their own licences. The default plate detector (`drishti-yolo26s-in-960`, from this repository's [releases](https://github.com/Tejascodz/drishti/releases)) was trained with Ultralytics YOLO26 and is **AGPL-3.0**. A closed product needs an Ultralytics enterprise licence or the MIT-licensed `yolo-v9-s-608-license-plate-end2end` (`models.plate_detector`). fast-plate-ocr and open-image-models models are MIT, RF-DETR is Apache-2.0, and the super-resolution model (Real-ESRGAN realesr-general-x4v3, converted by `training/sr/export_realesrgan.py`) is BSD-3-Clause, © Xintao Wang.
 
-Models downloaded at runtime keep their own licences. The default plate detector
-(`drishti-yolo26s-in-960`, from this repository's releases) was trained with Ultralytics YOLO26
-and is AGPL-3.0; a closed product needs an Ultralytics enterprise licence, or can switch to the
-MIT-licensed `yolo-v9-s-608-license-plate-end2end` with `models.plate_detector`. fast-plate-ocr
-OCR models and open-image-models detectors are MIT, RF-DETR is Apache-2.0, and the super-resolution
-model (Real-ESRGAN realesr-general-x4v3, converted by `training/sr/export_realesrgan.py`) is BSD-3-Clause,
-© Xintao Wang. Datasets: Indian licence plates (Kaggle, CC0), Roboflow
-License Plate Recognition v13 (CC BY 4.0).
+Training data: Indian licence plates (Kaggle, CC0) and Roboflow License Plate Recognition v13 (CC BY 4.0). The sample photos are the demo images of [Indian_LPR](https://github.com/sanchit2843/Indian_LPR), downloaded by `scripts/fetch_samples.sh`.

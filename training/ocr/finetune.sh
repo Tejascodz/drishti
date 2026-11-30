@@ -3,7 +3,7 @@
 #
 #   bash training/ocr/finetune.sh data/ocr/train/annotations.csv data/ocr/val/annotations.csv runs/ocr_in
 #
-# Recommended data mix (see docs/TRAINING.md): every real crop you have, plus
+# Recommended data mix (README, "Training your own detector and OCR"): every real crop you have, plus
 # synthetic plates at roughly 1:1. Validate on REAL plates only.
 # GPU box: pip install "fast-plate-ocr[train]" "jax[cuda12]" albumentations
 set -euo pipefail
